@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" role="img" aria-labelledby="title desc">
+  <title id="title">Painel do AntiCyberVirus</title>
+  <desc id="desc">Prévia da interface desktop com painel de segurança, proteção local, estado do ClamAV e limpeza de arquivos antigos.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0b1014"/><stop offset="1" stop-color="#10241f"/></linearGradient>
+    <linearGradient id="mint" x1="0" x2="1"><stop stop-color="#83e7c6"/><stop offset="1" stop-color="#b0f5db"/></linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="14" stdDeviation="20" flood-color="#000" flood-opacity=".25"/></filter>
+  </defs>
+  <rect width="1440" height="900" rx="28" fill="url(#bg)"/>
+  <rect x="0" y="0" width="1440" height="76" fill="#11191e"/>
+  <path d="M0 75.5h1440" stroke="#28343a"/>
+  <rect x="52" y="19" width="38" height="38" rx="12" fill="url(#mint)"/><text x="71" y="45" text-anchor="middle" font-family="Arial,sans-serif" font-size="23" font-weight="800" fill="#0b1714">A</text>
+  <text x="104" y="39" font-family="Arial,sans-serif" font-size="18" font-weight="700" fill="#f0f7f5">AntiCyberVirus</text>
+  <text x="104" y="56" font-family="Arial,sans-serif" font-size="9" letter-spacing="1.8" fill="#82dabb">ANÁLISE LOCAL · 0.6.1</text>
+  <text x="510" y="45" font-family="Arial,sans-serif" font-size="13" fill="#9aa9ae">Visão geral</text>
+  <text x="634" y="45" font-family="Arial,sans-serif" font-size="13" fill="#9aa9ae">Proteção</text>
+  <rect x="724" y="16" width="112" height="43" rx="12" fill="#1b2a29" stroke="#33544a"/><text x="780" y="43" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" font-weight="700" fill="#a5f0d3">Otimização</text>
+  <circle cx="1325" cy="38" r="5" fill="#6de0b4"/><text x="1340" y="42" font-family="Arial,sans-serif" font-size="10" letter-spacing="1" fill="#aab9bc">LOCAL · CONECTADO</text>
+  <g filter="url(#shadow)">
+    <rect x="52" y="112" width="1336" height="286" rx="24" fill="#151e23" stroke="#29383d"/>
+    <text x="92" y="159" font-family="Arial,sans-serif" font-size="10" letter-spacing="2.2" font-weight="700" fill="#79d9b7">PAINEL DE SEGURANÇA</text>
+    <text x="92" y="216" font-family="Arial,sans-serif" font-size="40" font-weight="750" fill="#f4f8f7">Seu PC, sob</text>
+    <text x="92" y="260" font-family="Arial,sans-serif" font-size="40" font-weight="750" fill="#a4efd2">uma visão clara.</text>
+    <text x="92" y="299" font-family="Arial,sans-serif" font-size="14" fill="#a4b2b6">Verifique arquivos localmente e encontre arquivos antigos para revisar e limpar.</text>
+    <rect x="92" y="330" width="248" height="42" rx="12" fill="url(#mint)"/><text x="216" y="357" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" font-weight="700" fill="#10201b">Analisar arquivos locais  ↗</text>
+    <rect x="356" y="330" width="238" height="42" rx="12" fill="#1b292c" stroke="#334449"/><text x="475" y="357" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" font-weight="700" fill="#dce9e6">Procurar arquivos antigos</text>
+    <circle cx="1191" cy="254" r="94" fill="#102c26" stroke="#245d4b" stroke-width="2"/><circle cx="1191" cy="254" r="70" fill="#173d32" stroke="#3e9b78" stroke-width="2"/><path d="m1158 253 23 23 48-53" fill="none" stroke="#a4efd2" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g font-family="Arial,sans-serif">
+    <rect x="52" y="428" width="318" height="125" rx="18" fill="#151e23" stroke="#29383d"/><circle cx="80" cy="461" r="5" fill="#6de0b4"/><text x="96" y="465" font-size="10" letter-spacing="1.4" fill="#98aaa9">MOTOR ANTICYBERVIRUS</text><text x="80" y="503" font-size="20" font-weight="700" fill="#f4f8f7">Ativo · 0.1.0</text><text x="80" y="529" font-size="12" fill="#8fa0a4">SHA-256 e heurísticas locais</text>
+    <rect x="390" y="428" width="318" height="125" rx="18" fill="#151e23" stroke="#29383d"/><circle cx="418" cy="461" r="5" fill="#687a7e"/><text x="434" y="465" font-size="10" letter-spacing="1.4" fill="#98aaa9">MICROSOFT DEFENDER</text><text x="418" y="503" font-size="20" font-weight="700" fill="#f4f8f7">Proteção do Windows</text><text x="418" y="529" font-size="12" fill="#8fa0a4">Status consultado localmente</text>
+    <rect x="728" y="428" width="318" height="125" rx="18" fill="#151e23" stroke="#29383d"/><circle cx="756" cy="461" r="5" fill="#6de0b4"/><text x="772" y="465" font-size="10" letter-spacing="1.4" fill="#98aaa9">CLAMAV</text><text x="756" y="503" font-size="20" font-weight="700" fill="#f4f8f7">Instalado · pronto</text><text x="756" y="529" font-size="12" fill="#8fa0a4">Definições locais disponíveis</text>
+    <rect x="1066" y="428" width="322" height="125" rx="18" fill="#151e23" stroke="#29383d"/><circle cx="1094" cy="461" r="5" fill="#6de0b4"/><text x="1110" y="465" font-size="10" letter-spacing="1.4" fill="#98aaa9">ANÁLISE DE ARQUIVOS</text><text x="1094" y="503" font-size="20" font-weight="700" fill="#f4f8f7">Local e privada</text><text x="1094" y="529" font-size="12" fill="#8fa0a4">Nenhum envio para serviços externos</text>
+  </g>
+  <rect x="52" y="583" width="650" height="207" rx="18" fill="#151e23" stroke="#29383d"/><text x="84" y="625" font-family="Arial,sans-serif" font-size="10" letter-spacing="1.8" fill="#79d9b7">ÚLTIMA ANÁLISE</text><text x="84" y="672" font-family="Arial,sans-serif" font-size="22" font-weight="700" fill="#f4f8f7">Nenhuma análise nesta sessão</text><text x="84" y="704" font-family="Arial,sans-serif" font-size="13" fill="#8fa0a4">A análise só começa quando você escolhe.</text><path d="M84 740h584" stroke="#29383d"/><text x="84" y="766" font-family="Arial,sans-serif" font-size="11" fill="#8fa0a4">Varredura sob demanda · sem remoção automática</text>
+  <rect x="738" y="583" width="650" height="207" rx="18" fill="#151e23" stroke="#29383d"/><text x="770" y="625" font-family="Arial,sans-serif" font-size="10" letter-spacing="1.8" fill="#79d9b7">LIMPEZA</text><text x="770" y="672" font-family="Arial,sans-serif" font-size="22" font-weight="700" fill="#f4f8f7">Arquivos antigos e pastas vazias</text><text x="770" y="704" font-family="Arial,sans-serif" font-size="13" fill="#8fa0a4">Revisão manual · 180 dias sem alteração</text><rect x="770" y="735" width="188" height="36" rx="10" fill="#1d302d" stroke="#376b59"/><text x="864" y="758" text-anchor="middle" font-family="Arial,sans-serif" font-size="12" font-weight="700" fill="#a4efd2">Abrir otimização ↗</text>
+  <text x="720" y="858" text-anchor="middle" font-family="Arial,sans-serif" font-size="11" fill="#708184">Prévia visual da interface AntiCyberVirus</text>
+</svg>

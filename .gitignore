@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-desktop/
+vendor/*.zip
+vendor/*.zip.sig
+research/evidence/
+*.log
+.env
+.env.*
+!.env.example

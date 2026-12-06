@@ -1,0 +1,42 @@
+{
+  "name": "anticybervirus",
+  "version": "0.6.1",
+  "private": true,
+  "type": "module",
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "start": "node server.mjs",
+    "scan": "node anticybervirus.mjs",
+    "build:exe": "node build.mjs",
+    "desktop": "electron .",
+    "prebuild:desktop": "node scripts/fetch-clamav.mjs",
+    "build:desktop": "npm run build:exe && electron-builder --win portable --x64"
+  },
+  "engines": {
+    "node": ">=26.9.0"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
+  },
+  "build": {
+    "appId": "br.com.anticybervirus.desktop",
+    "productName": "AntiCyberVirus",
+    "asar": true,
+    "compression": "store",
+    "directories": { "output": "dist-desktop" },
+    "files": ["desktop/main.cjs", "desktop/preload.cjs", "package.json"],
+    "extraResources": [
+      { "from": "dist/AntiCyberVirusService.exe", "to": "AntiCyberVirusService.exe" },
+      { "from": "vendor/clamav-1.5.5.win.x64.zip", "to": "clamav-win-x64.zip" }
+    ],
+    "win": {
+      "target": ["portable"],
+      "artifactName": "AntiCyberVirus-${version}-${arch}.${ext}"
+    }
+  }
+}

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>AntiCyberVirus</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brandmark">A</div>
+    <div class="brand"><strong>AntiCyberVirus</strong><small>ANÁLISE LOCAL · 0.6.1</small></div>
+    <nav class="main-nav" aria-label="Seções do aplicativo">
+      <button class="nav-button active" data-view="overview">Visão geral</button>
+      <button class="nav-button" data-view="protection">Proteção</button>
+      <button class="nav-button" data-view="optimization">Otimização</button>
+    </nav>
+    <span id="connection" class="pill">Conectando…</span>
+  </header>
+
+  <main>
+    <section id="overview-view" class="app-view" data-view-panel="overview">
+      <section class="hero card">
+        <div class="hero-copy">
+          <div class="eyebrow">PAINEL DE SEGURANÇA</div>
+          <h1>Seu PC, sob<br><em>uma visão clara.</em></h1>
+          <p>Verifique arquivos locais, revise detecções e encontre arquivos antigos para revisar e limpar.</p>
+          <div class="quick-actions"><button id="dashboard-scan-button" class="primary">Analisar arquivos locais <span>↗</span></button><button id="dashboard-cleanup-button" class="secondary">Procurar arquivos antigos</button></div>
+        </div>
+        <div class="shield"><span>✓</span></div>
+      </section>
+
+      <section class="grid status-grid">
+        <article class="card status-card"><div class="card-head"><span class="dot" id="own-dot"></span><span>MOTOR ANTICYBERVIRUS</span></div><strong id="own-state">Carregando</strong><small id="own-detail">Assinaturas locais e regras estáticas</small></article>
+        <article class="card status-card"><div class="card-head"><span class="dot" id="defender-dot"></span><span>MICROSOFT DEFENDER</span></div><strong id="defender-state">Verificando</strong><small id="defender-detail">Lendo status do mecanismo local</small></article>
+        <article class="card status-card"><div class="card-head"><span class="dot muted" id="clam-dot"></span><span>CLAMAV</span></div><strong id="clam-state">Preparando</strong><small id="clam-detail">Verificando o mecanismo incluído</small></article>
+        <article class="card status-card"><div class="card-head"><span class="dot" id="local-dot"></span><span>ANÁLISE DE ARQUIVOS</span></div><strong id="local-state">Local e privada</strong><small id="local-detail">Arquivos permanecem no computador</small></article>
+      </section>
+
+      <section class="dashboard-grid">
+        <article class="card dashboard-card"><div class="eyebrow">ÚLTIMA ANÁLISE</div><strong id="dashboard-scan-state">Nenhuma análise nesta sessão</strong><small id="dashboard-scan-detail">A análise só começa quando você escolhe.</small></article>
+        <article class="card dashboard-card"><div class="eyebrow">LIMPEZA</div><strong id="dashboard-cleanup-count">Ainda não analisada</strong><small id="dashboard-cleanup-detail">Arquivos antigos e pastas vazias nas áreas pessoais.</small></article>
+      </section>
+      <p class="hint">A varredura usa todos os discos internos fixos detectados pelo Windows; unidades removíveis e de rede ficam fora. Este motor é complementar e não substitui o Microsoft Defender.</p>
+    </section>
+
+    <section id="protection-view" class="app-view hidden" data-view-panel="protection">
+      <section class="card scan-card">
+        <div class="section-title"><div><div class="eyebrow">VARREDURA LOCAL</div><h2>Verificar arquivos</h2></div><span class="read-only">LEITURA · SEM REMOÇÃO AUTOMÁTICA</span></div>
+        <label for="target">Arquivo ou pasta</label>
+        <div class="input-row"><input id="target" type="text" placeholder="Escolha um arquivo ou pasta para analisar" autocomplete="off"><button id="select-target-button" class="secondary">Selecionar…</button><button id="scan-button" class="primary">Analisar seleção <span>↗</span></button></div>
+        <div class="input-row computer-row"><button id="scan-computer-button" class="secondary">Analisar todos os discos internos fixos</button><button id="scan-cancel-button" class="secondary hidden">Cancelar análise</button></div>
+        <div class="engine-row">
+          <span class="label-muted">Motor próprio sempre ativo · adicionais</span>
+          <label class="check"><input type="checkbox" id="use-defender" checked><span>Microsoft Defender</span></label>
+          <label class="check"><input type="checkbox" id="use-clam" checked><span>ClamAV incluído</span></label>
+        </div>
+        <p class="hint">A análise percorre arquivos locais, pode levar tempo, ignora itens sem acesso e tem limite de 100 mil arquivos por execução. Detecções confirmadas aparecem para sua revisão antes de qualquer quarentena. Heurísticas podem gerar falsos positivos.</p>
+        <div id="scan-progress" class="progress hidden"><span></span></div>
+        <div id="scan-progress-text" class="hint hidden" aria-live="polite"></div>
+      </section>
+
+      <section class="card vt-card">
+        <div class="section-title"><div><div class="eyebrow">ANÁLISE INDIVIDUAL</div><h2>Analisar um arquivo</h2></div><span class="hash-icon">⌕</span></div>
+        <p>Escolha um arquivo para calcular o SHA-256 e inspecionar seu conteúdo com o motor local do AntiCyberVirus. Nenhum arquivo ou hash é enviado para serviços externos.</p>
+        <div class="input-row"><input id="file-target" type="text" placeholder="Selecione um arquivo do computador" autocomplete="off"><button id="select-file-button" class="secondary">Selecionar arquivo…</button><button id="file-scan-button" class="primary">Analisar arquivo <span>↗</span></button></div>
+        <div class="hint">A análise usa assinaturas locais e heurísticas estáticas; pode apontar suspeitas ou falsos positivos. O resultado não é uma garantia de segurança.</div>
+      </section>
+
+      <section id="results-section" class="card results-card hidden">
+        <div class="section-title"><div><div class="eyebrow">RELATÓRIO</div><h2 id="result-title">Resultado da varredura</h2></div><span id="result-badge" class="badge">—</span></div>
+        <div id="result-summary" class="summary"></div>
+        <div id="finding-list" class="finding-list"></div>
+        <pre id="result-detail"></pre>
+      </section>
+    </section>
+
+    <section id="optimization-view" class="app-view hidden" data-view-panel="optimization">
+      <section class="card optimization-card">
+        <div class="section-title"><div><div class="eyebrow">OTIMIZAÇÃO</div><h2>Limpeza de arquivos antigos</h2></div><span class="read-only">REVISÃO MANUAL</span></div>
+        <p class="hint optimization-intro">Procura arquivos sem alteração há pelo menos 6 meses e pastas vazias antigas na Área de Trabalho, Documentos, Downloads, Imagens, Vídeos, Músicas e na pasta temporária do usuário. A idade usa a última alteração como aproximação; não mede quando um arquivo foi aberto. Você escolhe os itens e confirma o envio para a Lixeira. Selecione até 100 por vez.</p>
+        <button id="cleanup-scan-button" class="primary">Procurar arquivos antigos <span>↗</span></button>
+        <div id="cleanup-status" class="summary" aria-live="polite">A análise ainda não foi iniciada.</div>
+        <div id="cleanup-toolbar" class="cleanup-toolbar hidden"><label class="check"><input id="cleanup-select-all" type="checkbox"><span>Selecionar todos</span></label><button id="cleanup-trash-button" class="danger-button" disabled>Enviar selecionados à Lixeira</button></div>
+        <div id="cleanup-list" class="program-list"></div>
+      </section>
+
+      <section class="card optimization-card">
+        <div class="section-title"><div><div class="eyebrow">QUARENTENA</div><h2>Arquivos isolados</h2></div><span class="hash-icon">⌑</span></div>
+        <p class="hint optimization-intro">Arquivos mantidos aqui não são apagados. Restaure apenas se tiver certeza de que a detecção foi um falso positivo.</p>
+        <button id="refresh-quarantine-button" class="secondary">Atualizar lista</button>
+        <div id="quarantine-list" class="program-list"><p class="empty-state">Clique em “Atualizar lista” para ver os arquivos em quarentena.</p></div>
+      </section>
+    </section>
+
+    <footer><span>AntiCyberVirus é complementar e não substitui proteção em tempo real do Windows.</span><a href="https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus" target="_blank" rel="noreferrer">Sobre a varredura do Defender ↗</a></footer>
+  </main>
+
+  <dialog id="threat-dialog" class="threat-dialog">
+    <form method="dialog"><div class="eyebrow">REVISÃO NECESSÁRIA</div><h2 id="threat-title">Detecção encontrada</h2><p id="threat-summary"></p><div id="threat-items" class="threat-items"></div><div class="dialog-actions"><button id="threat-ignore-button" class="secondary" value="ignore">Ignorar por enquanto</button><button id="threat-quarantine-button" class="danger-button" type="button">Colocar selecionados em quarentena</button></div></form>
+  </dialog>
+</body>
+</html>
