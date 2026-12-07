@@ -11,7 +11,7 @@
 <body>
   <header class="topbar">
     <div class="brandmark">A</div>
-    <div class="brand"><strong>AntiCyberVirus</strong><small>ANÁLISE LOCAL · 0.6.1</small></div>
+    <div class="brand"><strong>AntiCyberVirus</strong><small>ANÁLISE LOCAL · 0.6.2</small></div>
     <nav class="main-nav" aria-label="Seções do aplicativo">
       <button class="nav-button active" data-view="overview">Visão geral</button>
       <button class="nav-button" data-view="protection">Proteção</button>
@@ -79,9 +79,9 @@
 
     <section id="optimization-view" class="app-view hidden" data-view-panel="optimization">
       <section class="card optimization-card">
-        <div class="section-title"><div><div class="eyebrow">OTIMIZAÇÃO</div><h2>Limpeza de arquivos antigos</h2></div><span class="read-only">REVISÃO MANUAL</span></div>
-        <p class="hint optimization-intro">Procura arquivos sem alteração há pelo menos 6 meses e pastas vazias antigas na Área de Trabalho, Documentos, Downloads, Imagens, Vídeos, Músicas e na pasta temporária do usuário. A idade usa a última alteração como aproximação; não mede quando um arquivo foi aberto. Você escolhe os itens e confirma o envio para a Lixeira. Selecione até 100 por vez.</p>
-        <button id="cleanup-scan-button" class="primary">Procurar arquivos antigos <span>↗</span></button>
+        <div class="section-title"><div><div class="eyebrow">OTIMIZAÇÃO</div><h2>Limpeza por último acesso</h2></div><span class="read-only">REVISÃO MANUAL</span></div>
+        <p class="hint optimization-intro">Procura arquivos sem acesso registrado há pelo menos 6 meses na Área de Trabalho, Documentos, Downloads, Imagens, Vídeos, Músicas e na pasta temporária do usuário. Usa o campo “Último acesso” do Windows, nunca a data de modificação. Se o Windows não confirmar que esse registro está ativo, nenhum arquivo será recomendado. A data pode refletir acesso por aplicativos ou processos em segundo plano, não identifica somente ações humanas. Você escolhe os itens e confirma o envio para a Lixeira. Selecione até 100 por vez.</p>
+        <button id="cleanup-scan-button" class="primary">Procurar arquivos sem acesso recente <span>↗</span></button>
         <div id="cleanup-status" class="summary" aria-live="polite">A análise ainda não foi iniciada.</div>
         <div id="cleanup-toolbar" class="cleanup-toolbar hidden"><label class="check"><input id="cleanup-select-all" type="checkbox"><span>Selecionar todos</span></label><button id="cleanup-trash-button" class="danger-button" disabled>Enviar selecionados à Lixeira</button></div>
         <div id="cleanup-list" class="program-list"></div>

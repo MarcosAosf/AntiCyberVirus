@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
 import { getAsset, isSea } from 'node:sea';
 
-export const VERSION = '0.6.1';
+export const VERSION = '0.6.2';
 export const ENGINE_VERSION = '0.1.0';
 const SAMPLE_LIMIT = 16 * 1024 * 1024;
 const MAX_FILES = 100000;
@@ -119,6 +119,7 @@ const CLEANUP_MAX_VISITED = 100000;
 const CLEANUP_MAX_CANDIDATES = 3000;
 const TEMP_EXTENSIONS = new Set(['.tmp', '.temp', '.bak', '.old', '.cache']);
 const CLEANUP_SKIP_NAMES = new Set(['desktop.ini', 'thumbs.db', 'ehthumbs.db', 'iconcache.db', '$recycle.bin', 'system volume information']);
+const CLEANUP_SKIP_DIR_NAMES = new Set(['node_modules', '.git', '.svn', '.hg', '.venv', 'venv', '.cache', 'vendor', 'coverage', '.gradle']);
 
 export function cleanupRoots() {
   if (process.platform !== 'win32') return [];
@@ -132,6 +133,38 @@ export function cleanupRoots() {
   return [...new Set(roots.map(value => path.resolve(value)))].filter(existsSync);
 }
 
+function cleanupAccessCapability(roots) {
+  const result = spawnSync('fsutil.exe', ['behavior', 'query', 'disablelastaccess'], { encoding: 'utf8', windowsHide: true, timeout: 10000, maxBuffer: 64 * 1024 });
+  const setting = `${result.stdout || ''}\n${result.stderr || ''}`;
+  const disabled = /\b(?:DISABLED|DESABILITAD[AO]S?)\b/i.test(setting);
+  const enabled = /\b(?:ENABLED|HABILITAD[AO]S?)\b/i.test(setting);
+  if (result.error || result.status !== 0 || disabled || !enabled) {
+    return { roots: [], reason: disabled
+      ? 'O Windows não está atualizando o último acesso no NTFS. A limpeza foi interrompida para evitar recomendações incorretas.'
+      : 'Não foi possível confirmar se o Windows registra o último acesso. Nenhum arquivo foi recomendado.' };
+  }
+
+  const script = '$ErrorActionPreference="Stop"; $drives = @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | Select-Object DeviceID,FileSystem); ConvertTo-Json -InputObject $drives -Compress';
+  const volumes = spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, timeout: 15000, maxBuffer: 128 * 1024 });
+  if (volumes.error || volumes.status !== 0) return { roots: [], reason: 'Não foi possível confirmar o sistema de arquivos das pastas. Nenhum arquivo foi recomendado.' };
+  let filesystems;
+  try {
+    const parsed = JSON.parse(volumes.stdout.trim());
+    filesystems = new Map((Array.isArray(parsed) ? parsed : [parsed]).map(volume => [String(volume.DeviceID).toUpperCase(), String(volume.FileSystem || '').toUpperCase()]));
+  } catch { return { roots: [], reason: 'Não foi possível confirmar o sistema de arquivos das pastas. Nenhum arquivo foi recomendado.' }; }
+  const supportedRoots = roots.filter(root => {
+    const drive = path.parse(root).root.match(/^([A-Z]:)/i)?.[1]?.toUpperCase();
+    return drive && filesystems.get(drive) === 'NTFS';
+  });
+  if (!supportedRoots.length) return { roots: [], reason: 'O último acesso só será usado quando as pastas estiverem em um volume NTFS com registro ativo.' };
+  const skipped = supportedRoots.length < roots.length ? ' Algumas pastas foram ignoradas porque o volume não oferece um registro NTFS confirmado.' : '';
+  return { roots: supportedRoots, reason: skipped || null };
+}
+
+function hasPlausibleAccessTime(atimeMs, now = Date.now()) {
+  return Number.isFinite(atimeMs) && atimeMs >= Date.UTC(1980, 0, 1) && atimeMs <= now + 60 * 60 * 1000;
+}
+
 function isCleanupPathAllowed(target) {
   const absolute = path.resolve(target);
   return cleanupRoots().some(root => {
@@ -141,12 +174,15 @@ function isCleanupPathAllowed(target) {
 }
 
 export async function scanCleanupCandidates() {
-  const roots = cleanupRoots();
+  const allRoots = cleanupRoots();
+  const access = cleanupAccessCapability(allRoots);
+  const roots = access.roots;
   const cutoff = Date.now() - CLEANUP_AGE_DAYS * 24 * 60 * 60 * 1000;
   const candidates = [];
   const pending = [];
   let visited = 0;
   let omitted = 0;
+  if (!roots.length) return { createdAt: new Date().toISOString(), minimumAgeDays: CLEANUP_AGE_DAYS, roots, visited, omitted, candidates, availabilityReason: access.reason };
   for (const root of roots) {
     try {
       const info = await lstat(root);
@@ -162,11 +198,6 @@ export async function scanCleanupCandidates() {
       if (!dirInfo.isDirectory() || dirInfo.isSymbolicLink()) continue;
       entries = await readdir(current.directory, { withFileTypes: true });
     } catch { continue; }
-    if (!entries.length && !current.isRoot && dirInfo.mtimeMs <= cutoff) {
-      const item = { id: randomUUID(), type: 'directory', category: 'Pasta vazia', path: current.directory, bytes: 0, modifiedAt: dirInfo.mtime.toISOString(), mtimeMs: dirInfo.mtimeMs, ageDays: Math.floor((Date.now() - dirInfo.mtimeMs) / 86400000) };
-      if (candidates.length < CLEANUP_MAX_CANDIDATES) candidates.push(item); else omitted++;
-      continue;
-    }
     for (const entry of entries) {
       if (visited >= CLEANUP_MAX_VISITED) break;
       if (entry.name.startsWith('.') || CLEANUP_SKIP_NAMES.has(entry.name.toLowerCase()) || entry.isSymbolicLink()) continue;
@@ -176,26 +207,27 @@ export async function scanCleanupCandidates() {
       try { info = await lstat(fullPath); } catch { continue; }
       if (info.isSymbolicLink()) continue;
       if (info.isDirectory()) {
+        if (CLEANUP_SKIP_DIR_NAMES.has(entry.name.toLowerCase())) continue;
         pending.push({ directory: fullPath, isRoot: false, temp: current.temp });
         continue;
       }
-      if (!info.isFile() || info.mtimeMs > cutoff) continue;
+      if (!info.isFile() || !hasPlausibleAccessTime(info.atimeMs) || info.atimeMs > cutoff) continue;
       const extension = path.extname(entry.name).toLowerCase();
       const category = current.temp || TEMP_EXTENSIONS.has(extension) || entry.name.startsWith('~$') ? 'Arquivo temporário' : 'Arquivo antigo';
-      const item = { id: randomUUID(), type: 'file', category, path: fullPath, bytes: info.size, modifiedAt: info.mtime.toISOString(), mtimeMs: info.mtimeMs, ageDays: Math.floor((Date.now() - info.mtimeMs) / 86400000) };
+      const item = { id: randomUUID(), type: 'file', category, path: fullPath, bytes: info.size, lastAccessedAt: info.atime.toISOString(), atimeMs: info.atimeMs, mtimeMs: info.mtimeMs, ageDays: Math.floor((Date.now() - info.atimeMs) / 86400000) };
       if (candidates.length < CLEANUP_MAX_CANDIDATES) candidates.push(item); else omitted++;
     }
   }
   candidates.sort((a, b) => b.bytes - a.bytes || b.ageDays - a.ageDays || a.path.localeCompare(b.path));
-  return { createdAt: new Date().toISOString(), minimumAgeDays: CLEANUP_AGE_DAYS, roots, visited, omitted, candidates };
+  return { createdAt: new Date().toISOString(), minimumAgeDays: CLEANUP_AGE_DAYS, roots, visited, omitted, candidates, availabilityReason: access.reason };
 }
 
 async function validateCleanupCandidate(candidate) {
   if (!candidate || !isCleanupPathAllowed(candidate.path)) throw new Error('O item está fora das pastas pessoais permitidas.');
   const info = await lstat(candidate.path);
-  if (info.isSymbolicLink() || info.mtimeMs !== candidate.mtimeMs) throw new Error('O item mudou desde a análise; faça uma nova análise.');
+  if (info.isSymbolicLink() || info.mtimeMs !== candidate.mtimeMs || info.atimeMs !== candidate.atimeMs) throw new Error('O item mudou ou foi acessado desde a análise; faça uma nova análise.');
   if (candidate.type === 'file') {
-    if (!info.isFile() || info.size !== candidate.bytes || info.mtimeMs > Date.now() - CLEANUP_AGE_DAYS * 86400000) throw new Error('O arquivo mudou ou não atende mais ao critério de idade.');
+    if (!info.isFile() || info.size !== candidate.bytes || !hasPlausibleAccessTime(info.atimeMs) || info.atimeMs > Date.now() - CLEANUP_AGE_DAYS * 86400000) throw new Error('O arquivo foi acessado recentemente ou não atende mais ao critério de último acesso.');
   } else if (candidate.type === 'directory') {
     if (!info.isDirectory() || (await readdir(candidate.path)).length !== 0 || info.mtimeMs > Date.now() - CLEANUP_AGE_DAYS * 86400000) throw new Error('A pasta deixou de estar vazia ou mudou desde a análise.');
   } else throw new Error('Tipo de item inválido.');

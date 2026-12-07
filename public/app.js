@@ -5,6 +5,7 @@ const $ = id => document.getElementById(id);
 let activeJobId = null;
 let cleanupReportId = null;
 let cleanupCandidates = [];
+let cleanupAvailabilityReason = null;
 
 function setDot(id, good) { $(id).className = 'dot ' + (good ? 'good' : 'muted'); }
 function setView(name) {
@@ -184,7 +185,7 @@ function renderCleanupCandidates() {
   const list = $('cleanup-list');
   list.replaceChildren();
   if (!cleanupCandidates.length) {
-    appendText(list, 'p', 'Nenhum arquivo antigo ou pasta vazia foi encontrado nas áreas verificadas.', 'empty-state');
+    appendText(list, 'p', cleanupAvailabilityReason || 'Nenhum arquivo sem acesso há pelo menos 6 meses foi encontrado nas áreas verificadas.', 'empty-state');
     $('cleanup-toolbar').classList.add('hidden');
     return;
   }
@@ -200,7 +201,7 @@ function renderCleanupCandidates() {
     check.addEventListener('change', updateCleanupSelection);
     const info = document.createElement('div');
     appendText(info, 'strong', item.category + ' · ' + formatBytes(item.bytes));
-    appendText(info, 'small', 'Alterado em ' + formatDate(item.modifiedAt) + ' · ' + item.ageDays + ' dia(s) sem alteração');
+    appendText(info, 'small', 'Último acesso em ' + formatDate(item.lastAccessedAt) + ' · ' + item.ageDays + ' dia(s) sem acesso');
     appendText(info, 'code', item.path);
     card.append(check, info);
     list.append(card);
@@ -220,7 +221,7 @@ async function loadCleanupCandidates() {
   const button = $('cleanup-scan-button');
   button.disabled = true;
   button.textContent = 'Procurando arquivos…';
-  $('cleanup-status').textContent = 'Verificando pastas pessoais e temporárias por itens sem alteração há 180 dias…';
+  $('cleanup-status').textContent = 'Consultando o último acesso registrado pelo Windows nas pastas pessoais e temporárias…';
   $('cleanup-toolbar').classList.add('hidden');
   $('cleanup-list').replaceChildren();
   try {
@@ -229,17 +230,18 @@ async function loadCleanupCandidates() {
     if (!response.ok) throw new Error(data.error || 'Não foi possível analisar as pastas.');
     cleanupReportId = data.id;
     cleanupCandidates = Array.isArray(data.candidates) ? data.candidates : [];
+    cleanupAvailabilityReason = data.availabilityReason || null;
     const roots = Array.isArray(data.roots) ? data.roots.length : 0;
-    $('cleanup-status').textContent = cleanupCandidates.length + ' item(ns) para revisar · ' + (data.visited || 0) + ' item(ns) verificados · ' + roots + ' pasta(s) examinadas' + (data.omitted ? ' · lista limitada; ' + data.omitted + ' não exibidos' : '') + '.';
+    $('cleanup-status').textContent = cleanupCandidates.length + ' item(ns) sem acesso recente para revisar · ' + (data.visited || 0) + ' item(ns) verificados · ' + roots + ' pasta(s) examinadas' + (data.omitted ? ' · lista limitada; ' + data.omitted + ' não exibidos' : '') + (cleanupAvailabilityReason ? ' · ' + cleanupAvailabilityReason : '.');
     $('dashboard-cleanup-count').textContent = cleanupCandidates.length + ' item(ns) para revisar';
-    $('dashboard-cleanup-detail').textContent = (data.visited || 0) + ' arquivos e pastas verificados · nenhuma exclusão automática';
+    $('dashboard-cleanup-detail').textContent = (data.visited || 0) + ' arquivos verificados · critério: último acesso registrado pelo Windows';
     renderCleanupCandidates();
   } catch (error) {
     $('cleanup-status').textContent = error.message;
     $('dashboard-cleanup-count').textContent = 'Análise não concluída';
   } finally {
     button.disabled = false;
-    button.innerHTML = 'Procurar arquivos antigos <span>↗</span>';
+    button.innerHTML = 'Procurar arquivos sem acesso recente <span>↗</span>';
   }
 }
 
