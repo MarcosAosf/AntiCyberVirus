@@ -1,17 +1,20 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { constants as fsConstants, createReadStream, existsSync, readdirSync } from 'node:fs';
+import { constants as fsConstants, createReadStream, existsSync, lstatSync, readdirSync } from 'node:fs';
 import { copyFile, lstat, mkdir, open, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
 import { getAsset, isSea } from 'node:sea';
 
-export const VERSION = '0.7.1';
+export const VERSION = '0.7.2';
 export const ENGINE_VERSION = '0.1.0';
 const SAMPLE_LIMIT = 16 * 1024 * 1024;
 const MAX_FILES = 100000;
 const COMPUTER_SCOPE = '@computer';
+const QUICK_SCAN_SCOPE = '@quick';
 const MAX_FINDINGS_IN_REPORT = 2000;
+const SCAN_CONCURRENCY = 3;
+const QUICK_SCAN_EXTENSIONS = new Set(['.exe', '.dll', '.sys', '.scr', '.com', '.msi', '.msp', '.mst', '.bat', '.cmd', '.ps1', '.psm1', '.vbs', '.vbe', '.js', '.jse', '.wsf', '.wsh', '.hta', '.jar', '.lnk', '.reg', '.docm', '.xlsm', '.pptm', '.zip', '.7z', '.rar', '.cab', '.iso', '.img']);
 
 async function assetText(key, relativePath) {
   if (isSea()) return getAsset(key, 'utf8');
@@ -30,6 +33,27 @@ export function listLocalDrives() {
     } catch { /* Usa o disco do Windows como fallback. */ }
   }
   return [`${process.env.SystemDrive || 'C:'}\\`];
+}
+
+function quickScanRoots() {
+  if (process.platform !== 'win32') return [path.parse(process.cwd()).root || '/'];
+  const profile = path.resolve(os.homedir());
+  const appData = process.env.APPDATA || path.join(profile, 'AppData', 'Roaming');
+  const programData = process.env.ProgramData || 'C:\\ProgramData';
+  const candidates = [
+    path.join(profile, 'Downloads'),
+    path.join(profile, 'Desktop'),
+    process.env.TEMP || process.env.TMP || path.join(profile, 'AppData', 'Local', 'Temp'),
+    path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup'),
+    path.join(programData, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup'),
+  ];
+  return [...new Set(candidates.map(value => path.resolve(value)))].filter(value => {
+    try { return lstatSync(value).isDirectory(); } catch { return false; }
+  });
+}
+
+function scanPaths(target) {
+  return target === COMPUTER_SCOPE ? listLocalDrives() : target === QUICK_SCAN_SCOPE ? quickScanRoots() : [path.resolve(target)];
 }
 
 const quarantineDirectory = () => path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'AntiCyberVirus', 'Quarantine');
@@ -236,7 +260,8 @@ function abortIfNeeded(signal) {
 }
 
 async function* walkFiles(target, progress, signal) {
-  const roots = target === COMPUTER_SCOPE ? listLocalDrives() : [path.resolve(target)];
+  const quick = target === QUICK_SCAN_SCOPE;
+  const roots = scanPaths(target);
   progress.roots = roots;
   const pending = [];
   for (const rootPath of roots) {
@@ -274,7 +299,7 @@ async function* walkFiles(target, progress, signal) {
       const full = path.join(directory, entry.name);
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) pending.push(full);
-      else if (entry.isFile()) {
+      else if (entry.isFile() && (!quick || QUICK_SCAN_EXTENSIONS.has(path.extname(entry.name).toLowerCase()))) {
         progress.files_discovered++;
         if (progress.files_discovered > MAX_FILES) {
           progress.limit_reached = true;
@@ -468,13 +493,22 @@ export async function runDefender(target, { signal, onProgress } = {}) {
   const executable = findDefender();
   if (!executable) return { status: 'unavailable', message: 'MpCmdRun.exe não encontrado.' };
   const scanStartedAt = new Date();
-  const args = target === COMPUTER_SCOPE ? ['-Scan', '-ScanType', '2', '-DisableRemediation'] : ['-Scan', '-ScanType', '3', '-File', target, '-DisableRemediation'];
-  onProgress?.({ stage: 'microsoft-defender', current_path: target === COMPUTER_SCOPE ? 'Analisando unidades locais com o Microsoft Defender…' : target });
-  const result = await runChild(executable, args, { timeout: 4 * 60 * 60 * 1000, maxBuffer: 16 * 1024 * 1024, signal });
-  if (result.error?.name === 'AbortError') return { status: 'cancelled' };
-  if (result.error?.killed || result.error?.code === 'ETIMEDOUT') return { status: 'scan_error', message: 'O Microsoft Defender atingiu o limite de tempo.' };
-  const findings = result.code === 2 ? getDefenderFindings(scanStartedAt) : [];
-  return { status: result.code === 0 ? 'completed' : result.code === 2 ? findings.length ? 'detection' : 'possible_detection_or_error' : 'scan_error', exit_code: result.code, findings, output: `${result.stdout}${result.stderr}`.slice(0, 12000), remediation: 'disabled' };
+  const computer = target === COMPUTER_SCOPE;
+  const targets = computer ? [null] : scanPaths(target);
+  const outputs = [];
+  let exitCode = 0;
+  for (const scanPath of targets) {
+    const args = computer ? ['-Scan', '-ScanType', '2', '-DisableRemediation'] : ['-Scan', '-ScanType', '3', '-File', scanPath, '-DisableRemediation'];
+    onProgress?.({ stage: 'microsoft-defender', current_path: scanPath || 'Analisando os discos com o Microsoft Defender…' });
+    const result = await runChild(executable, args, { timeout: 4 * 60 * 60 * 1000, maxBuffer: 16 * 1024 * 1024, signal });
+    if (result.error?.name === 'AbortError') return { status: 'cancelled' };
+    if (result.error?.killed || result.error?.code === 'ETIMEDOUT') return { status: 'scan_error', message: 'O Microsoft Defender atingiu o limite de tempo.' };
+    outputs.push(`${result.stdout}${result.stderr}`.slice(0, 12000));
+    if (result.code === 2) exitCode = 2;
+    else if (result.code !== 0) return { status: 'scan_error', exit_code: result.code, output: outputs.join('\n').slice(0, 12000), remediation: 'disabled' };
+  }
+  const findings = exitCode === 2 ? getDefenderFindings(scanStartedAt) : [];
+  return { status: exitCode === 0 ? 'completed' : findings.length ? 'detection' : 'possible_detection_or_error', exit_code: exitCode, findings, output: outputs.join('\n').slice(0, 12000), remediation: 'disabled' };
 }
 
 function getDefenderFindings(since) {
@@ -551,7 +585,7 @@ export async function runClamAV(target, { signal, onProgress } = {}) {
     if (error.name === 'AbortError') return { status: 'cancelled' };
     return { status: 'scan_error', message: error.message };
   }
-  const targets = target === COMPUTER_SCOPE ? listLocalDrives() : [target];
+  const targets = scanPaths(target);
   const outputs = [];
   let detected = false;
   for (const scanPath of targets) {
@@ -569,7 +603,8 @@ export async function runClamAV(target, { signal, onProgress } = {}) {
 
 export async function scanTarget(target, { defender = false, clamav = false, signal, onProgress } = {}) {
   const computer = target === COMPUTER_SCOPE;
-  const resolved = computer ? 'Este computador' : path.resolve(target);
+  const quick = target === QUICK_SCAN_SCOPE;
+  const resolved = computer ? 'Este computador' : quick ? 'Análise rápida · pastas e extensões prioritárias' : path.resolve(target);
   const signatures = await loadSignatures();
   const records = [];
   const progress = { files_scanned: 0, files_discovered: 0, errors_count: 0, errors: [], roots: [], current_path: '', limit_reached: false };
@@ -586,33 +621,38 @@ export async function scanTarget(target, { defender = false, clamav = false, sig
     progress.files_discovered = files.length;
     progress.stage = 'scan';
     onProgress?.({ ...progress, stage: 'scan' });
-    for (const file of files) {
-      abortIfNeeded(signal);
-      progress.current_path = file;
-      try {
-        const record = await inspectFile(file, signatures, signal);
-        progress.files_scanned++;
-        const verdict = record.own_engine.verdict;
-        record.detections = verdict === 'detected' ? ['AntiCyberVirus · assinatura local']
-          : verdict === 'test_signature' ? ['Assinatura de teste EICAR']
-            : verdict === 'suspicious' ? ['AntiCyberVirus · heurística (suspeita)'] : [];
-        if (record.own_engine.coverage !== 'full_file_static') counts.partial_sample++;
-        if (verdict === 'detected') counts.detected++;
-        if (verdict === 'suspicious') counts.suspicious++;
-        if (verdict === 'test_signature') counts.test_signature++;
-        const noteworthy = verdict !== 'no_detection' || records.length < (computer ? 0 : 100);
-        if (noteworthy && records.length < MAX_FINDINGS_IN_REPORT) records.push(record);
-      } catch (error) {
-        if (error.name === 'AbortError') throw error;
-        progress.errors_count++;
-        if (progress.errors.length < 100) progress.errors.push({ path: file, message: error.message });
+    let nextFileIndex = 0;
+    const worker = async () => {
+      while (nextFileIndex < files.length) {
+        try { abortIfNeeded(signal); } catch (error) { if (error.name === 'AbortError') { cancelled = true; return; } throw error; }
+        const file = files[nextFileIndex++];
+        progress.current_path = file;
+        try {
+          const record = await inspectFile(file, signatures, signal);
+          progress.files_scanned++;
+          const verdict = record.own_engine.verdict;
+          record.detections = verdict === 'detected' ? ['AntiCyberVirus · assinatura local']
+            : verdict === 'test_signature' ? ['Assinatura de teste EICAR']
+              : verdict === 'suspicious' ? ['AntiCyberVirus · heurística (suspeita)'] : [];
+          if (record.own_engine.coverage !== 'full_file_static') counts.partial_sample++;
+          if (verdict === 'detected') counts.detected++;
+          if (verdict === 'suspicious') counts.suspicious++;
+          if (verdict === 'test_signature') counts.test_signature++;
+          const noteworthy = verdict !== 'no_detection' || records.length < (computer || quick ? 0 : 100);
+          if (noteworthy && records.length < MAX_FINDINGS_IN_REPORT) records.push(record);
+        } catch (error) {
+          if (error.name === 'AbortError') { cancelled = true; return; }
+          progress.errors_count++;
+          if (progress.errors.length < 100) progress.errors.push({ path: file, message: error.message });
+        }
+        const now = Date.now();
+        if (progress.files_scanned % 10 === 0 || now - lastProgressAt > 300) {
+          onProgress?.({ ...progress, findings_reported: records.length });
+          lastProgressAt = now;
+        }
       }
-      const now = Date.now();
-      if (progress.files_scanned % 10 === 0 || now - lastProgressAt > 300) {
-        onProgress?.({ ...progress, findings_reported: records.length });
-        lastProgressAt = now;
-      }
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(SCAN_CONCURRENCY, files.length) }, () => worker()));
   } catch (error) {
     if (error.name !== 'AbortError') throw error;
     cancelled = true;
@@ -620,8 +660,8 @@ export async function scanTarget(target, { defender = false, clamav = false, sig
   onProgress?.({ ...progress, findings_reported: records.length, done: true, cancelled });
   let externalDefender = null;
   let externalClamav = null;
-  if (defender && !cancelled) externalDefender = await runDefender(computer ? COMPUTER_SCOPE : resolved, { signal, onProgress });
-  if (clamav && !cancelled) externalClamav = await runClamAV(computer ? COMPUTER_SCOPE : resolved, { signal, onProgress });
+  if (defender && !cancelled) externalDefender = await runDefender(computer ? COMPUTER_SCOPE : target, { signal, onProgress });
+  if (clamav && !cancelled) externalClamav = await runClamAV(computer ? COMPUTER_SCOPE : target, { signal, onProgress });
   if (externalDefender?.status === 'cancelled' || externalClamav?.status === 'cancelled') cancelled = true;
   for (const item of externalDefender?.findings ?? []) {
     const absoluteFile = path.resolve(item.path);
@@ -658,7 +698,7 @@ export async function scanTarget(target, { defender = false, clamav = false, sig
     || ['unavailable', 'scan_error', 'possible_detection_or_error'].includes(externalDefender?.status);
   const result = engineHits || clamHit || defenderHit ? 'detection' : suspicious ? 'suspicious' : testSignature ? 'test_signature' : partial ? 'partial' : 'no_detection';
   return {
-    product: 'AntiCyberVirus', version: VERSION, target: resolved, scope: computer ? 'fixed-local-drives' : 'selected-path', roots: progress.roots, files_scanned: progress.files_scanned, files_discovered: progress.files_discovered, files_omitted_from_details: Math.max(0, progress.files_scanned - records.length), access_errors: progress.errors_count, error_samples: progress.errors, cancelled, limit_reached: progress.limit_reached, findings_count: { ...counts, clamav: externalClamav?.findings?.length ?? 0, defender: externalDefender?.findings?.length ?? 0 }, result, files: records,
+    product: 'AntiCyberVirus', version: VERSION, target: resolved, scope: computer ? 'fixed-local-drives' : quick ? 'quick-priority-locations' : 'selected-path', roots: progress.roots, files_scanned: progress.files_scanned, files_discovered: progress.files_discovered, files_omitted_from_details: Math.max(0, progress.files_scanned - records.length), access_errors: progress.errors_count, error_samples: progress.errors, cancelled, limit_reached: progress.limit_reached, findings_count: { ...counts, clamav: externalClamav?.findings?.length ?? 0, defender: externalDefender?.findings?.length ?? 0 }, result, files: records,
     own_engine: { name: 'AntiCyberVirus Static Engine', version: ENGINE_VERSION, signatures: signatures.size, behavior: 'somente leitura; não executa nem remedia arquivos', limitations: ['heurísticas podem gerar falsos positivos', 'sem telemetria ou proteção em tempo real', 'análise heurística limitada ao trecho inicial de 16 MiB por arquivo', 'banco de assinaturas de exemplo não é uma base de malware de produção'] },
     defender: externalDefender, clamav: externalClamav,
     privacy: { files_modified: false, file_content_uploaded: false },

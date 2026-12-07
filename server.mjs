@@ -138,7 +138,8 @@ const server = createServer(async (req, res) => {
     }
     const body = await readJson(req).catch(error => null);
     const computerScope = body?.scope === 'computer';
-    if (!body || (!computerScope && (typeof body.target !== 'string' || body.target.length > 4096))) {
+    const quickScope = body?.scope === 'quick';
+    if (!body || (!computerScope && !quickScope && (typeof body.target !== 'string' || body.target.length > 4096))) {
       return send(res, 400, JSON.stringify({ error: 'Caminho inválido.' }));
     }
     if (activeScans.size) {
@@ -150,7 +151,7 @@ const server = createServer(async (req, res) => {
     scanJobs.set(id, job);
     activeScans.set(id, job);
     const selected = Array.isArray(body.engines) ? body.engines.filter(x => ['defender', 'clamav'].includes(x)) : [];
-    scanTarget(computerScope ? '@computer' : body.target, {
+    scanTarget(computerScope ? '@computer' : quickScope ? '@quick' : body.target, {
       defender: selected.includes('defender'),
       clamav: selected.includes('clamav'),
       signal: job.controller.signal,

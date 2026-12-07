@@ -127,7 +127,7 @@ function showThreatPrompt(scanId, report) {
 }
 
 async function runScan(body, button, title) {
-  const buttons = [$('scan-button'), $('scan-computer-button'), $('dashboard-scan-button')].filter(Boolean);
+  const buttons = [$('scan-button'), $('scan-quick-button'), $('scan-computer-button'), $('dashboard-scan-button')].filter(Boolean);
   buttons.forEach(item => { item.disabled = true; });
   button.dataset.oldText = button.textContent;
   button.textContent = 'Analisando…';
@@ -385,7 +385,7 @@ async function loadQuarantine() {
 }
 
 document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => setView(button.dataset.view)));
-$('dashboard-scan-button').addEventListener('click', () => { setView('protection'); $('scan-computer-button').click(); });
+$('dashboard-scan-button').addEventListener('click', () => { setView('protection'); $('scan-quick-button').click(); });
 $('dashboard-temp-button').addEventListener('click', optimizeTemporaryFiles);
 $('select-target-button').addEventListener('click', async () => {
   try { const selected = await pickPath('target'); if (selected) $('target').value = selected; }
@@ -402,6 +402,12 @@ $('scan-button').addEventListener('click', () => {
   if ($('use-defender').checked) engines.push('defender');
   if ($('use-clam').checked) engines.push('clamav');
   runScan({ target, engines }, $('scan-button'), 'Resultado da varredura');
+});
+$('scan-quick-button').addEventListener('click', () => {
+  const engines = [];
+  if ($('use-defender').checked) engines.push('defender');
+  if ($('use-clam').checked) engines.push('clamav');
+  runScan({ scope: 'quick', engines }, $('scan-quick-button'), 'Resultado da análise rápida');
 });
 $('scan-computer-button').addEventListener('click', () => {
   const engines = [];
