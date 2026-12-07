@@ -6,8 +6,8 @@ import path from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
 import { getAsset, isSea } from 'node:sea';
 
-export const VERSION = '0.7.2';
-export const ENGINE_VERSION = '0.1.0';
+export const VERSION = '0.7.3';
+export const ENGINE_VERSION = '0.2.0';
 const SAMPLE_LIMIT = 16 * 1024 * 1024;
 const MAX_FILES = 100000;
 const COMPUTER_SCOPE = '@computer';
@@ -15,6 +15,7 @@ const QUICK_SCAN_SCOPE = '@quick';
 const MAX_FINDINGS_IN_REPORT = 2000;
 const SCAN_CONCURRENCY = 3;
 const QUICK_SCAN_EXTENSIONS = new Set(['.exe', '.dll', '.sys', '.scr', '.com', '.msi', '.msp', '.mst', '.bat', '.cmd', '.ps1', '.psm1', '.vbs', '.vbe', '.js', '.jse', '.wsf', '.wsh', '.hta', '.jar', '.lnk', '.reg', '.docm', '.xlsm', '.pptm', '.zip', '.7z', '.rar', '.cab', '.iso', '.img']);
+const SCRIPT_LIKE_EXTENSIONS = new Set(['.ps1', '.psm1', '.bat', '.cmd', '.vbs', '.vbe', '.js', '.jse', '.wsf', '.wsh', '.hta']);
 
 async function assetText(key, relativePath) {
   if (isSea()) return getAsset(key, 'utf8');
@@ -390,7 +391,7 @@ function stringsFrom(sample) {
   return `${ascii}\n${utf16}`;
 }
 
-function analyzeContent(sample, bytes, signature) {
+function analyzeContent(sample, bytes, signature, filePath) {
   const findings = [];
   const add = (rule_id, classification, severity, title, detail, evidence) => findings.push({ rule_id, classification, severity, title, detail, evidence });
   if (signature) {
@@ -398,6 +399,8 @@ function analyzeContent(sample, bytes, signature) {
   }
 
   const pe = parsePe(sample, bytes);
+  const extension = path.extname(filePath).toLowerCase();
+  const scriptLike = SCRIPT_LIKE_EXTENSIONS.has(extension);
   const text = stringsFrom(sample);
   const has = pattern => pattern.test(text);
   if (pe?.malformed) {
@@ -405,7 +408,7 @@ function analyzeContent(sample, bytes, signature) {
   }
   if (pe?.sections?.some(section => section.entropy >= 7.35 && section.sample_bytes >= 32768)) {
     const sections = pe.sections.filter(section => section.entropy >= 7.35 && section.sample_bytes >= 32768).map(({ name, entropy: value, sample_bytes }) => ({ name, entropy: value, sample_bytes }));
-    add('pe-high-entropy-section', 'suspicious', 'low', 'Seção PE com alta entropia', 'Pode indicar compactação ou criptografia; instaladores e programas legítimos também podem apresentar esse padrão.', { sections });
+    add('pe-high-entropy-section', 'info', 'info', 'Seção PE com alta entropia (informativo)', 'Este sinal isolado é comum em instaladores e binários compactados; não conta como suspeita sem outros indicadores independentes.', { sections });
   }
 
   const injection = [/\bVirtualAllocEx\b/i, /\bWriteProcessMemory\b/i, /\b(CreateRemoteThread|NtCreateThreadEx|QueueUserAPC)\b/i].filter(has).length;
@@ -415,13 +418,13 @@ function analyzeContent(sample, bytes, signature) {
   const fileOps = [/\bDeleteFileW\b/i, /\bMoveFileExW\b/i, /\bSetFileAttributesW\b/i, /\bFindFirstFileW\b/i].filter(has).length;
   if (encryption && fileOps >= 2) add('bulk-file-encryption-api-combination', 'suspicious', 'medium', 'Combinação de criptografia e operações em lote de arquivos', 'A combinação pode aparecer em ransomware, ferramentas de backup ou software legítimo; exige triagem humana.', { crypto_api: true, file_operation_indicators: fileOps });
 
-  const encodedPowerShell = /\b(powershell|pwsh)(\.exe)?\b[\s\S]{0,160}-(enc|encodedcommand)\b/i.test(text);
-  const downloadExec = /\b(DownloadString|DownloadFile)\b/i.test(text) && /\b(IEX|Invoke-Expression|FromBase64String)\b/i.test(text);
+  const encodedPowerShell = scriptLike && /\b(powershell|pwsh)(\.exe)?\b[\s\S]{0,160}-(enc|encodedcommand)\b/i.test(text);
+  const downloadExec = scriptLike && /\b(DownloadString|DownloadFile)\b/i.test(text) && /\b(IEX|Invoke-Expression|FromBase64String)\b/i.test(text);
   if (encodedPowerShell) add('encoded-powershell-command', 'suspicious', 'medium', 'Comando PowerShell codificado', 'Foi encontrado um padrão textual de PowerShell com argumento codificado; não foi executado nem decodificado.', { pattern: 'powershell -enc/encodedcommand' });
   if (downloadExec) add('script-download-and-execute-indicators', 'suspicious', 'medium', 'Indicadores de download e execução em script', 'Foram encontradas strings de download e execução dinâmica em conjunto; strings isoladas podem ser benignas.', { indicators: ['DownloadString/DownloadFile', 'IEX/Invoke-Expression/FromBase64String'] });
 
   const packedMarker = /\b(UPX0|UPX1|VMProtect|Themida)\b/i.exec(text)?.[0];
-  if (packedMarker) add('known-packer-marker', 'suspicious', 'low', 'Marcador associado a empacotador', 'Marcadores de empacotadores são sinais fracos e comuns também em software legítimo.', { marker: packedMarker });
+  if (packedMarker) add('known-packer-marker', 'info', 'info', 'Marcador de empacotador (informativo)', 'Instaladores e aplicativos legítimos também usam empacotadores; este marcador isolado não conta como suspeita.', { marker: packedMarker });
 
   const high = findings.some(item => item.classification === 'malicious');
   const suspicious = findings.some(item => item.classification === 'suspicious');
@@ -457,7 +460,7 @@ async function inspectFile(file, signatures, signal) {
     path: file,
     sha256: identity.sha256,
     bytes: identity.bytes,
-    own_engine: analyzeContent(sample, identity.bytes, signature),
+    own_engine: analyzeContent(sample, identity.bytes, signature, file),
     local_signature: signature,
   };
 }

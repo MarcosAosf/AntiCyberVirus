@@ -33,13 +33,17 @@ function displayResult(report, title = 'Resultado da varredura') {
   const suspicious = report.result === 'suspicious';
   const test = report.result === 'test_signature';
   const badge = $('result-badge');
-  badge.textContent = flagged ? 'DETECÇÃO' : suspicious ? 'SUSPEITO' : test ? 'ASSINATURA DE TESTE' : report.result === 'partial' ? 'PARCIAL' : 'SEM DETECÇÃO';
+  badge.textContent = flagged ? 'DETECÇÃO' : suspicious ? 'SUSPEITA HEURÍSTICA' : test ? 'ASSINATURA DE TESTE' : report.result === 'partial' ? 'PARCIAL' : 'SEM DETECÇÃO';
   badge.className = 'badge ' + (flagged || suspicious ? 'danger' : test || report.result === 'partial' ? 'warning' : 'safe');
   const lines = [];
   if (report.files_scanned !== undefined) lines.push(report.files_scanned + ' arquivo(s) analisado(s)');
   if (report.access_errors) lines.push(report.access_errors + ' item(ns) sem acesso');
   if (report.roots && report.roots.length) lines.push('Unidades locais: ' + report.roots.join(', '));
-  if (report.findings_count) lines.push('Detecções: ' + (report.findings_count.detected || 0) + ' · suspeitos: ' + (report.findings_count.suspicious || 0));
+  if (report.findings_count) {
+    lines.push('Detecções do motor próprio: ' + (report.findings_count.detected || 0) + ' · sinais heurísticos: ' + (report.findings_count.suspicious || 0));
+    if (report.findings_count.defender !== undefined) lines.push('Microsoft Defender: ' + report.findings_count.defender + ' (' + (report.defender?.status || 'sem resultado') + ')');
+    if (report.findings_count.clamav !== undefined) lines.push('ClamAV: ' + report.findings_count.clamav + ' (' + (report.clamav?.status || 'sem resultado') + ')');
+  }
   if (report.own_engine) lines.push(report.own_engine.name + ' ' + report.own_engine.version);
   if (report.files_scanned === 1 && report.files?.[0]) lines.push('SHA-256: ' + report.files[0].sha256 + ' · veredito: ' + (report.files[0].own_engine?.verdict || 'sem classificação'));
   if (report.privacy) lines.push(report.privacy.file_content_uploaded ? 'Arquivo enviado para análise' : 'Análise local · nenhum envio');
@@ -53,7 +57,8 @@ function displayResult(report, title = 'Resultado da varredura') {
     const card = document.createElement('article');
     card.className = 'finding-card';
     const titleNode = document.createElement('strong');
-    titleNode.textContent = item.local_signature?.label || item.detections?.join(' · ') || item.own_engine?.verdict || 'Detecção';
+    const heuristicReasons = (item.own_engine?.findings || []).filter(finding => finding.classification === 'suspicious').map(finding => finding.title);
+    titleNode.textContent = item.local_signature?.label || item.detections?.join(' · ') || heuristicReasons.join(' · ') || item.own_engine?.verdict || 'Detecção';
     const pathNode = document.createElement('code');
     pathNode.textContent = item.path;
     card.append(titleNode, pathNode);
@@ -100,8 +105,8 @@ async function pickPath(kind) {
 function showThreatPrompt(scanId, report) {
   const eligible = (report.files || []).filter(item => item.own_engine?.verdict !== 'no_detection' || (item.detections?.length ?? 0) > 0);
   if (!eligible.length) return;
-  $('threat-title').textContent = eligible.length === 1 ? 'Uma detecção precisa da sua decisão' : eligible.length + ' detecções precisam da sua decisão';
-  $('threat-summary').textContent = 'Selecione os arquivos que deseja mover para a quarentena. O conteúdo é conferido novamente antes de ser movido. Nada será removido sem sua escolha.';
+  $('threat-title').textContent = eligible.length === 1 ? 'Um item precisa da sua revisão' : eligible.length + ' itens precisam da sua revisão';
+  $('threat-summary').textContent = 'Suspeitas heurísticas são sinais, não confirmação de malware; valide o motivo e o publicador do arquivo. Selecione apenas o que deseja mover para a quarentena. O conteúdo será conferido novamente antes da ação.';
   const list = $('threat-items');
   list.replaceChildren();
   for (const item of eligible) {
@@ -114,7 +119,8 @@ function showThreatPrompt(scanId, report) {
     check.dataset.sha256 = item.sha256;
     const detail = document.createElement('span');
     const name = document.createElement('strong');
-    name.textContent = item.local_signature?.label || item.detections?.join(' · ') || item.own_engine?.verdict || 'Detecção';
+    const heuristicReasons = (item.own_engine?.findings || []).filter(finding => finding.classification === 'suspicious').map(finding => finding.title);
+    name.textContent = item.local_signature?.label || item.detections?.join(' · ') || heuristicReasons.join(' · ') || item.own_engine?.verdict || 'Detecção';
     const filePath = document.createElement('code');
     filePath.textContent = item.path;
     detail.append(name, filePath);
