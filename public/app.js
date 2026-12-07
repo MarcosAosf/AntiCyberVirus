@@ -133,15 +133,15 @@ async function runScan(body, button, title) {
   button.textContent = 'Analisando…';
   $('scan-cancel-button').classList.remove('hidden');
   $('scan-progress').classList.remove('hidden');
-  $('scan-progress-text').classList.remove('hidden');
-  $('scan-progress-text').textContent = 'Iniciando varredura…';
-  $('scan-progress-text').classList.add('progress-label');
+  updateScanIndicator(null, 'Preparando arquivos…', 'Localizando arquivos para iniciar a análise.', true);
   try {
     const response = await fetch('/api/scan', { method: 'POST', headers, body: JSON.stringify(body) });
     const started = await response.json();
-    if (!response.ok) throw new Error(started.error || 'Não foi possível iniciar a varredura.');
+    const joinedExisting = response.status === 409 && Boolean(started.id);
+    if (!response.ok && !joinedExisting) throw new Error(started.error || 'Não foi possível iniciar a varredura.');
     activeJobId = started.id;
     const scanId = started.id;
+    if (joinedExisting) updateScanIndicator(null, 'Análise já em andamento', 'Conectando ao progresso da varredura ativa…', true);
     while (activeJobId) {
       await new Promise(resolve => setTimeout(resolve, 600));
       const statusResponse = await fetch('/api/scan/status?id=' + encodeURIComponent(activeJobId), { headers: { 'x-anticybervirus-token': token } });
@@ -149,9 +149,20 @@ async function runScan(body, button, title) {
       if (!statusResponse.ok) throw new Error(status.error || 'Não foi possível consultar o progresso.');
       const p = status.progress || {};
       const engineStage = p.stage === 'microsoft-defender' ? 'Microsoft Defender: ' : p.stage === 'clamav' ? 'ClamAV: ' : '';
-      $('scan-progress-text').textContent = engineStage + (p.files_scanned || 0) + ' arquivos analisados · ' + (p.errors_count || 0) + ' itens sem acesso' + (p.current_path ? ' · ' + p.current_path : '');
+      if (p.stage === 'discovery') {
+        updateScanIndicator(null, 'Preparando arquivos…', (p.files_discovered || 0).toLocaleString('pt-BR') + ' arquivo(s) localizados. O percentual começa quando a lista estiver pronta.', true);
+      } else if (p.stage === 'microsoft-defender' || p.stage === 'clamav') {
+        updateScanIndicator(null, engineStage.trim() + 'verificação adicional', 'Este mecanismo não informa percentual próprio. ' + (p.files_scanned || 0).toLocaleString('pt-BR') + ' arquivos já passaram pelo motor local.', true);
+      } else {
+        const total = p.files_discovered || 0;
+        const scanned = p.files_scanned || 0;
+        const percent = total ? Math.min(99, Math.floor(scanned / total * 100)) : 0;
+        updateScanIndicator(percent, 'Analisando arquivos…', scanned.toLocaleString('pt-BR') + ' de ' + total.toLocaleString('pt-BR') + ' arquivos · ' + (p.errors_count || 0) + ' sem acesso' + (p.current_path ? ' · ' + p.current_path : ''), false);
+      }
       if (status.status === 'completed' || status.status === 'cancelled') {
         activeJobId = null;
+        const finalPercent = status.status === 'completed' ? 100 : (p.files_discovered ? Math.floor((p.files_scanned || 0) / p.files_discovered * 100) : null);
+        updateScanIndicator(finalPercent, status.status === 'cancelled' ? 'Análise cancelada' : 'Análise concluída', (status.result.files_scanned || 0).toLocaleString('pt-BR') + ' arquivo(s) analisados.', !Number.isFinite(finalPercent));
         displayResult(status.result, title);
         $('dashboard-scan-state').textContent = status.result.cancelled ? 'Análise cancelada' : (status.result.findings_count?.detected || 0) + ' detecção(ões) confirmada(s)';
         $('dashboard-scan-detail').textContent = (status.result.files_scanned || 0) + ' arquivos · ' + new Date().toLocaleString('pt-BR');
@@ -162,14 +173,29 @@ async function runScan(body, button, title) {
     }
   } catch (error) {
     activeJobId = null;
+    updateScanIndicator(null, 'Análise interrompida', error.message, true);
     displayResult({ result: 'partial', error: error.message }, 'Falha na análise');
   } finally {
     buttons.forEach(item => { item.disabled = false; });
     button.textContent = button.dataset.oldText;
     $('scan-cancel-button').classList.add('hidden');
-    $('scan-progress').classList.add('hidden');
-    $('scan-progress-text').classList.add('hidden');
-    $('scan-progress-text').classList.remove('progress-label');
+  }
+}
+
+function updateScanIndicator(percent, state, detail, indeterminate) {
+  const ring = $('scan-progress-ring');
+  const percentLabel = $('scan-progress-percent');
+  ring.classList.toggle('is-indeterminate', Boolean(indeterminate));
+  $('scan-progress-state').textContent = state;
+  $('scan-progress-text').textContent = detail;
+  percentLabel.textContent = Number.isFinite(percent) ? percent + '%' : '…';
+  ring.style.setProperty('--scan-progress-angle', Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) * 3.6 + 'deg' : '0deg');
+  if (Number.isFinite(percent)) {
+    ring.setAttribute('aria-valuenow', String(Math.max(0, Math.min(100, percent))));
+    ring.setAttribute('aria-valuetext', percent + '% · ' + state);
+  } else {
+    ring.removeAttribute('aria-valuenow');
+    ring.setAttribute('aria-valuetext', state);
   }
 }
 

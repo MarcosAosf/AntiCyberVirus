@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
 import { getAsset, isSea } from 'node:sea';
 
-export const VERSION = '0.7.0';
+export const VERSION = '0.7.1';
 export const ENGINE_VERSION = '0.1.0';
 const SAMPLE_LIMIT = 16 * 1024 * 1024;
 const MAX_FILES = 100000;
@@ -577,7 +577,16 @@ export async function scanTarget(target, { defender = false, clamav = false, sig
   let lastProgressAt = 0;
   let cancelled = false;
   try {
+    const files = [];
+    progress.stage = 'discovery';
     for await (const file of walkFiles(target, progress, signal)) {
+      files.push(file);
+      if (files.length % 500 === 0) onProgress?.({ ...progress, files_scanned: 0, stage: 'discovery' });
+    }
+    progress.files_discovered = files.length;
+    progress.stage = 'scan';
+    onProgress?.({ ...progress, stage: 'scan' });
+    for (const file of files) {
       abortIfNeeded(signal);
       progress.current_path = file;
       try {

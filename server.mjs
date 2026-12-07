@@ -141,7 +141,10 @@ const server = createServer(async (req, res) => {
     if (!body || (!computerScope && (typeof body.target !== 'string' || body.target.length > 4096))) {
       return send(res, 400, JSON.stringify({ error: 'Caminho inválido.' }));
     }
-    if (activeScans.size) return send(res, 409, JSON.stringify({ error: 'Já existe uma varredura em andamento.' }));
+    if (activeScans.size) {
+      const activeJob = activeScans.values().next().value;
+      return send(res, 409, JSON.stringify({ error: 'Já existe uma varredura em andamento.', id: activeJob.id, status: activeJob.status }));
+    }
     const id = randomBytes(8).toString('hex');
     const job = { id, status: 'running', progress: { files_scanned: 0, files_discovered: 0, errors_count: 0, current_path: '', roots: [] }, result: null, error: null, controller: new AbortController() };
     scanJobs.set(id, job);

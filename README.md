@@ -9,6 +9,7 @@ Aplicativo desktop experimental para análise local de arquivos e limpeza revis�
 ## Recursos
 
 - Análise sob demanda de um arquivo, pasta ou discos internos fixos.
+- Indicador circular de progresso: percentual exato após a contagem de arquivos; etapas de descoberta e motores externos mostram estado animado quando não há percentual disponível.
 - Motor local com SHA-256, assinatura de teste EICAR e regras heurísticas estáticas. Os arquivos não são executados nem enviados para serviços externos.
 - Integração opcional com Microsoft Defender e ClamAV; o estado do Defender pertence ao Windows.
 - Revisão de arquivos modificados há pelo menos 180 dias, somente quando a data pertence ao ano corrente; datas antigas inválidas como 1979 são ignoradas. Pastas vazias seguem o mesmo critério.
@@ -31,7 +32,7 @@ Para gerar o executável portátil:
 npm run build:desktop
 ```
 
-O executável será criado em `dist-desktop/AntiCyberVirus-0.7.0-x64.exe`. Ele é portátil, mas pode acionar avisos do Windows porque ainda não tem assinatura de código de um publicador reconhecido.
+O executável será criado em `dist-desktop/AntiCyberVirus-0.7.1-x64.exe`. Ele é portátil, mas pode acionar avisos do Windows porque ainda não tem assinatura de código de um publicador reconhecido.
 
 Se o arquivo do ClamAV ainda não estiver em `vendor/`, o script de pré-compilação baixa o pacote portátil oficial ClamAV 1.5.5 para Windows x64 do [Cisco Talos](https://github.com/Cisco-Talos/clamav/releases/tag/clamav-1.5.5) e valida seu SHA-256 antes de incluí-lo. O pacote tem cerca de 215 MB. Na primeira análise pelo ClamAV, o FreshClam baixa as definições oficiais. `vendor/`, `dist/` e `dist-desktop/` são ignorados pelo Git; nenhum binário compilado ou pacote de terceiros é armazenado no histórico do código.
 

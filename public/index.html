@@ -11,7 +11,7 @@
 <body>
   <header class="topbar">
     <div class="brandmark">A</div>
-    <div class="brand"><strong>AntiCyberVirus</strong><small>ANÁLISE LOCAL · 0.7.0</small></div>
+    <div class="brand"><strong>AntiCyberVirus</strong><small>ANÁLISE LOCAL · 0.7.1</small></div>
     <nav class="main-nav" aria-label="Seções do aplicativo">
       <button class="nav-button active" data-view="overview">Visão geral</button>
       <button class="nav-button" data-view="protection">Proteção</button>
@@ -58,8 +58,12 @@
           <label class="check"><input type="checkbox" id="use-clam" checked><span>ClamAV incluído</span></label>
         </div>
         <p class="hint">A análise percorre arquivos locais, pode levar tempo, ignora itens sem acesso e tem limite de 100 mil arquivos por execução. Detecções confirmadas aparecem para sua revisão antes de qualquer quarentena. Heurísticas podem gerar falsos positivos.</p>
-        <div id="scan-progress" class="progress hidden"><span></span></div>
-        <div id="scan-progress-text" class="hint hidden" aria-live="polite"></div>
+        <div id="scan-progress" class="scan-progress-panel hidden" aria-live="polite">
+          <div id="scan-progress-ring" class="scan-progress-ring is-indeterminate" role="progressbar" aria-label="Progresso da análise" aria-valuemin="0" aria-valuemax="100" aria-valuetext="Preparando arquivos">
+            <div class="scan-progress-ring-center"><strong id="scan-progress-percent">…</strong><small>ANALISADO</small></div>
+          </div>
+          <div class="scan-progress-copy"><strong id="scan-progress-state">Preparando arquivos…</strong><span id="scan-progress-text">Localizando arquivos para iniciar a análise.</span></div>
+        </div>
       </section>
 
       <section class="card vt-card">
