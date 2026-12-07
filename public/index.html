@@ -11,7 +11,7 @@
 <body>
   <header class="topbar">
     <div class="brandmark">A</div>
-    <div class="brand"><strong>AntiCyberVirus</strong><small>ANÁLISE LOCAL · 0.6.2</small></div>
+    <div class="brand"><strong>AntiCyberVirus</strong><small>ANÁLISE LOCAL · 0.7.0</small></div>
     <nav class="main-nav" aria-label="Seções do aplicativo">
       <button class="nav-button active" data-view="overview">Visão geral</button>
       <button class="nav-button" data-view="protection">Proteção</button>
@@ -26,8 +26,8 @@
         <div class="hero-copy">
           <div class="eyebrow">PAINEL DE SEGURANÇA</div>
           <h1>Seu PC, sob<br><em>uma visão clara.</em></h1>
-          <p>Verifique arquivos locais, revise detecções e encontre arquivos antigos para revisar e limpar.</p>
-          <div class="quick-actions"><button id="dashboard-scan-button" class="primary">Analisar arquivos locais <span>↗</span></button><button id="dashboard-cleanup-button" class="secondary">Procurar arquivos antigos</button></div>
+          <p>Verifique arquivos locais e recupere espaço revisando arquivos antigos e temporários.</p>
+          <div class="quick-actions"><button id="dashboard-scan-button" class="primary">Analisar arquivos locais <span>↗</span></button><button id="dashboard-temp-button" class="secondary">Otimizar arquivos temporários</button></div>
         </div>
         <div class="shield"><span>✓</span></div>
       </section>
@@ -41,7 +41,7 @@
 
       <section class="dashboard-grid">
         <article class="card dashboard-card"><div class="eyebrow">ÚLTIMA ANÁLISE</div><strong id="dashboard-scan-state">Nenhuma análise nesta sessão</strong><small id="dashboard-scan-detail">A análise só começa quando você escolhe.</small></article>
-        <article class="card dashboard-card"><div class="eyebrow">LIMPEZA</div><strong id="dashboard-cleanup-count">Ainda não analisada</strong><small id="dashboard-cleanup-detail">Arquivos antigos e pastas vazias nas áreas pessoais.</small></article>
+        <article class="card dashboard-card"><div class="eyebrow">OTIMIZAÇÃO</div><strong id="dashboard-cleanup-count">Ainda não analisada</strong><small id="dashboard-cleanup-detail">Arquivos antigos e temporários, sempre com revisão antes da Lixeira.</small><div id="dashboard-cleanup-progress" class="progress hidden"><span></span></div><small id="dashboard-cleanup-progress-label" class="progress-label hidden" aria-live="polite"></small></article>
       </section>
       <p class="hint">A varredura usa todos os discos internos fixos detectados pelo Windows; unidades removíveis e de rede ficam fora. Este motor é complementar e não substitui o Microsoft Defender.</p>
     </section>
@@ -79,12 +79,19 @@
 
     <section id="optimization-view" class="app-view hidden" data-view-panel="optimization">
       <section class="card optimization-card">
-        <div class="section-title"><div><div class="eyebrow">OTIMIZAÇÃO</div><h2>Limpeza por último acesso</h2></div><span class="read-only">REVISÃO MANUAL</span></div>
-        <p class="hint optimization-intro">Procura arquivos sem acesso registrado há pelo menos 6 meses na Área de Trabalho, Documentos, Downloads, Imagens, Vídeos, Músicas e na pasta temporária do usuário. Usa o campo “Último acesso” do Windows, nunca a data de modificação. Se o Windows não confirmar que esse registro está ativo, nenhum arquivo será recomendado. A data pode refletir acesso por aplicativos ou processos em segundo plano, não identifica somente ações humanas. Você escolhe os itens e confirma o envio para a Lixeira. Selecione até 100 por vez.</p>
-        <button id="cleanup-scan-button" class="primary">Procurar arquivos sem acesso recente <span>↗</span></button>
+        <div class="section-title"><div><div class="eyebrow">OTIMIZAÇÃO</div><h2>Limpeza e otimização</h2></div><span class="read-only">COM REVISÃO</span></div>
+        <p class="hint optimization-intro">Arquivos antigos: usa a data de modificação, exige 180 dias e ignora timestamps anteriores a 1º de janeiro deste ano (como 1979). Temporários: analisa a pasta TEMP do usuário e considera itens com pelo menos 7 dias. Os itens selecionados vão para a Lixeira; nada é removido sem confirmação. Pastas de dependências como node_modules são ignoradas.</p>
+        <div class="quick-actions optimization-actions"><button id="cleanup-scan-button" class="secondary">Analisar arquivos antigos</button><button id="cleanup-temp-button" class="primary">Otimizar arquivos temporários <span>↗</span></button></div>
+        <div id="cleanup-progress" class="progress hidden"><span></span></div>
+        <div id="cleanup-progress-label" class="progress-label hidden" aria-live="polite"></div>
         <div id="cleanup-status" class="summary" aria-live="polite">A análise ainda não foi iniciada.</div>
         <div id="cleanup-toolbar" class="cleanup-toolbar hidden"><label class="check"><input id="cleanup-select-all" type="checkbox"><span>Selecionar todos</span></label><button id="cleanup-trash-button" class="danger-button" disabled>Enviar selecionados à Lixeira</button></div>
         <div id="cleanup-list" class="program-list"></div>
+      </section>
+
+      <section class="card optimization-card">
+        <div class="eyebrow">OTIMIZAÇÕES DO ARQUIVO BAT</div>
+        <p class="hint optimization-intro">O script também muda Registro, serviços, energia e configuração de inicialização, desativa hibernação e apaga Prefetch, logs e a Lixeira. Essas ações podem alterar preferências, reduzir diagnósticos ou remover dados sem recuperação; o AntiCyberVirus não executa esse conjunto automaticamente. A limpeza disponível aqui limita-se a arquivos revisáveis na pasta TEMP e áreas pessoais.</p>
       </section>
 
       <section class="card optimization-card">

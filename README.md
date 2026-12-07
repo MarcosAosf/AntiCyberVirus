@@ -11,7 +11,8 @@ Aplicativo desktop experimental para análise local de arquivos e limpeza revis�
 - Análise sob demanda de um arquivo, pasta ou discos internos fixos.
 - Motor local com SHA-256, assinatura de teste EICAR e regras heurísticas estáticas. Os arquivos não são executados nem enviados para serviços externos.
 - Integração opcional com Microsoft Defender e ClamAV; o estado do Defender pertence ao Windows.
-- Revisão de arquivos sem acesso registrado há 180 dias nas áreas pessoais e temporárias do usuário. O app verifica se o Windows mantém o registro do último acesso e não usa a data de modificação como substituto.
+- Revisão de arquivos modificados há pelo menos 180 dias, somente quando a data pertence ao ano corrente; datas antigas inválidas como 1979 são ignoradas. Pastas vazias seguem o mesmo critério.
+- Botão de otimização de temporários: analisa a pasta TEMP do usuário, filtra itens com pelo menos 7 dias e pede confirmação antes de enviá-los à Lixeira, com progresso na interface.
 - A limpeza exige seleção e confirmação; os itens são enviados à Lixeira do Windows e validados novamente antes da ação.
 - Quarentena local revisável para detecções, com confirmação e verificação de hash.
 
@@ -30,7 +31,7 @@ Para gerar o executável portátil:
 npm run build:desktop
 ```
 
-O executável será criado em `dist-desktop/AntiCyberVirus-0.6.2-x64.exe`. Ele é portátil, mas pode acionar avisos do Windows porque ainda não tem assinatura de código de um publicador reconhecido.
+O executável será criado em `dist-desktop/AntiCyberVirus-0.7.0-x64.exe`. Ele é portátil, mas pode acionar avisos do Windows porque ainda não tem assinatura de código de um publicador reconhecido.
 
 Se o arquivo do ClamAV ainda não estiver em `vendor/`, o script de pré-compilação baixa o pacote portátil oficial ClamAV 1.5.5 para Windows x64 do [Cisco Talos](https://github.com/Cisco-Talos/clamav/releases/tag/clamav-1.5.5) e valida seu SHA-256 antes de incluí-lo. O pacote tem cerca de 215 MB. Na primeira análise pelo ClamAV, o FreshClam baixa as definições oficiais. `vendor/`, `dist/` e `dist-desktop/` são ignorados pelo Git; nenhum binário compilado ou pacote de terceiros é armazenado no histórico do código.
 
@@ -38,7 +39,7 @@ Se o arquivo do ClamAV ainda não estiver em `vendor/`, o script de pré-compila
 
 Este projeto é um protótipo de análise sob demanda. A assinatura fornecida serve para teste EICAR; o conjunto de regras próprias não é uma base abrangente de malware. Heurísticas podem gerar falsos positivos. `no_detection` significa somente que as fontes selecionadas não relataram uma detecção conhecida.
 
-O AntiCyberVirus não instala driver de kernel nem oferece proteção própria em tempo real. A quarentena é básica e não possui isolamento reforçado por ACL. O último acesso do Windows pode ser desativado e pode ser atualizado por antivírus, indexadores ou outros processos, portanto não identifica exclusivamente quando uma pessoa abriu um arquivo. Se o recurso estiver desativado ou não puder ser confirmado, o app não recomenda arquivos. Revise cada candidato antes de enviá-lo à Lixeira. Consulte [como o Windows gerencia o último acesso](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-behavior) e a [documentação de horários de arquivos](https://learn.microsoft.com/en-us/windows/win32/sysinfo/file-times).
+O AntiCyberVirus não instala driver de kernel nem oferece proteção própria em tempo real. A quarentena é básica e não possui isolamento reforçado por ACL. As ações de Registro, serviços, hibernação, boot, Prefetch, logs e Lixeira do `otimização.bat` não são executadas pelo botão de limpeza: podem alterar preferências do Windows, exigir elevação ou apagar dados sem recuperação. O app faz apenas a limpeza revisável de arquivos e temporários descrita acima.
 
 A pesquisa de arquitetura está em [ANALYSIS.md](ANALYSIS.md) e [ENGINEERING-PLAN.md](ENGINEERING-PLAN.md). Exportações brutas de REA/Ghidra e evidências de binários de terceiros não são distribuídas neste repositório. A análise documentada é parcial e não contém o mecanismo de classificação ou as assinaturas proprietárias do Malwarebytes.
 

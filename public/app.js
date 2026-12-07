@@ -5,7 +5,7 @@ const $ = id => document.getElementById(id);
 let activeJobId = null;
 let cleanupReportId = null;
 let cleanupCandidates = [];
-let cleanupAvailabilityReason = null;
+let cleanupCurrentScope = 'all';
 
 function setDot(id, good) { $(id).className = 'dot ' + (good ? 'good' : 'muted'); }
 function setView(name) {
@@ -185,7 +185,7 @@ function renderCleanupCandidates() {
   const list = $('cleanup-list');
   list.replaceChildren();
   if (!cleanupCandidates.length) {
-    appendText(list, 'p', cleanupAvailabilityReason || 'Nenhum arquivo sem acesso há pelo menos 6 meses foi encontrado nas áreas verificadas.', 'empty-state');
+    appendText(list, 'p', cleanupCurrentScope === 'temporary' ? 'Nenhum item temporário com pelo menos 7 dias foi encontrado.' : 'Nenhum arquivo com data válida deste ano e pelo menos 180 dias foi encontrado.', 'empty-state');
     $('cleanup-toolbar').classList.add('hidden');
     return;
   }
@@ -201,7 +201,7 @@ function renderCleanupCandidates() {
     check.addEventListener('change', updateCleanupSelection);
     const info = document.createElement('div');
     appendText(info, 'strong', item.category + ' · ' + formatBytes(item.bytes));
-    appendText(info, 'small', 'Último acesso em ' + formatDate(item.lastAccessedAt) + ' · ' + item.ageDays + ' dia(s) sem acesso');
+    appendText(info, 'small', 'Alterado em ' + formatDate(item.modifiedAt) + ' · ' + item.ageDays + ' dia(s) sem alteração');
     appendText(info, 'code', item.path);
     card.append(check, info);
     list.append(card);
@@ -217,54 +217,110 @@ function updateCleanupSelection() {
   $('cleanup-trash-button').textContent = selected > 100 ? 'Selecione até 100 itens por vez' : selected ? 'Enviar ' + selected + ' item(ns) à Lixeira' : 'Enviar selecionados à Lixeira';
 }
 
-async function loadCleanupCandidates() {
-  const button = $('cleanup-scan-button');
-  button.disabled = true;
-  button.textContent = 'Procurando arquivos…';
-  $('cleanup-status').textContent = 'Consultando o último acesso registrado pelo Windows nas pastas pessoais e temporárias…';
+async function loadCleanupCandidates(scope = 'all') {
+  const buttons = [$('cleanup-scan-button'), $('cleanup-temp-button'), $('dashboard-temp-button')].filter(Boolean);
+  const activeButton = scope === 'temporary' ? $('cleanup-temp-button') : $('cleanup-scan-button');
+  buttons.forEach(button => { button.disabled = true; });
+  activeButton.textContent = scope === 'temporary' ? 'Analisando temporários…' : 'Analisando arquivos…';
+  cleanupCurrentScope = scope;
+  $('cleanup-progress').classList.remove('hidden');
+  $('cleanup-progress-label').classList.remove('hidden');
+  $('cleanup-progress-label').textContent = scope === 'temporary' ? 'Analisando a pasta TEMP do usuário…' : 'Analisando pastas pessoais por arquivos com data válida deste ano…';
+  $('dashboard-cleanup-progress').classList.remove('hidden');
+  $('dashboard-cleanup-progress-label').classList.remove('hidden');
+  $('dashboard-cleanup-progress-label').textContent = 'Analisando arquivos…';
+  $('dashboard-cleanup-count').closest('.dashboard-card').classList.add('is-cleaning');
+  $('cleanup-status').textContent = 'A análise é somente leitura; você confirma antes de enviar à Lixeira.';
   $('cleanup-toolbar').classList.add('hidden');
   $('cleanup-list').replaceChildren();
   try {
-    const response = await fetch('/api/cleanup/scan', { method: 'POST', headers, body: '{}' });
+    const response = await fetch('/api/cleanup/scan', { method: 'POST', headers, body: JSON.stringify({ scope }) });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Não foi possível analisar as pastas.');
     cleanupReportId = data.id;
     cleanupCandidates = Array.isArray(data.candidates) ? data.candidates : [];
-    cleanupAvailabilityReason = data.availabilityReason || null;
     const roots = Array.isArray(data.roots) ? data.roots.length : 0;
-    $('cleanup-status').textContent = cleanupCandidates.length + ' item(ns) sem acesso recente para revisar · ' + (data.visited || 0) + ' item(ns) verificados · ' + roots + ' pasta(s) examinadas' + (data.omitted ? ' · lista limitada; ' + data.omitted + ' não exibidos' : '') + (cleanupAvailabilityReason ? ' · ' + cleanupAvailabilityReason : '.');
+    $('cleanup-status').textContent = cleanupCandidates.length + ' item(ns) para revisar · ' + (data.visited || 0) + ' itens verificados · ' + roots + ' pasta(s) examinadas · data mínima: ' + data.startYear + ' · ' + data.minimumAgeDays + ' dia(s)' + (data.omitted ? ' · lista limitada; ' + data.omitted + ' não exibidos' : '.') ;
     $('dashboard-cleanup-count').textContent = cleanupCandidates.length + ' item(ns) para revisar';
-    $('dashboard-cleanup-detail').textContent = (data.visited || 0) + ' arquivos verificados · critério: último acesso registrado pelo Windows';
+    $('dashboard-cleanup-detail').textContent = (data.visited || 0) + ' itens verificados · ' + (scope === 'temporary' ? 'TEMP do usuário · mínimo 7 dias' : 'mínimo 180 dias · datas anteriores a ' + data.startYear + ' ignoradas');
     renderCleanupCandidates();
+    return data;
   } catch (error) {
     $('cleanup-status').textContent = error.message;
     $('dashboard-cleanup-count').textContent = 'Análise não concluída';
+    return null;
   } finally {
-    button.disabled = false;
-    button.innerHTML = 'Procurar arquivos sem acesso recente <span>↗</span>';
+    buttons.forEach(button => { button.disabled = false; });
+    $('cleanup-scan-button').textContent = 'Analisar arquivos antigos';
+    $('cleanup-temp-button').innerHTML = 'Otimizar arquivos temporários <span>↗</span>';
+    $('dashboard-temp-button').textContent = 'Otimizar arquivos temporários';
+    $('cleanup-progress').classList.add('hidden');
+    $('cleanup-progress-label').classList.add('hidden');
+    $('dashboard-cleanup-progress').classList.add('hidden');
+    $('dashboard-cleanup-progress-label').classList.add('hidden');
+    $('dashboard-cleanup-count').closest('.dashboard-card').classList.remove('is-cleaning');
+  }
+}
+
+async function moveCleanupIdsToTrash(ids, { confirmAction = true } = {}) {
+  if (!ids.length || !cleanupReportId) return;
+  const bytes = cleanupCandidates.filter(item => ids.includes(item.id)).reduce((sum, item) => sum + item.bytes, 0);
+  if (confirmAction && !confirm('Enviar ' + ids.length + ' item(ns) (' + formatBytes(bytes) + ') para a Lixeira do Windows? Você poderá restaurá-los pela Lixeira antes de esvaziá-la.')) return;
+  const buttons = [$('cleanup-trash-button'), $('cleanup-temp-button'), $('cleanup-scan-button'), $('dashboard-temp-button')].filter(Boolean);
+  buttons.forEach(button => { button.disabled = true; });
+  $('cleanup-progress').classList.remove('hidden');
+  $('cleanup-progress-label').classList.remove('hidden');
+  $('dashboard-cleanup-progress').classList.remove('hidden');
+  $('dashboard-cleanup-progress-label').classList.remove('hidden');
+  $('dashboard-cleanup-count').closest('.dashboard-card').classList.add('is-cleaning');
+  $('cleanup-trash-button').textContent = 'Limpando…';
+  const moved = [];
+  const failed = [];
+  try {
+    for (let index = 0; index < ids.length; index += 100) {
+      const batch = ids.slice(index, index + 100);
+      const progressText = (cleanupCurrentScope === 'temporary' ? 'Limpando arquivos temporários… ' : 'Limpando itens selecionados… ') + Math.min(index + batch.length, ids.length) + ' de ' + ids.length;
+      $('cleanup-progress-label').textContent = progressText;
+      $('dashboard-cleanup-progress-label').textContent = progressText;
+      const response = await fetch('/api/cleanup/trash', { method: 'POST', headers, body: JSON.stringify({ scanId: cleanupReportId, ids: batch, confirmed: true }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Não foi possível enviar os itens à Lixeira.');
+      moved.push(...(data.moved || []));
+      failed.push(...(data.failed || []));
+    }
+    const movedIds = new Set(moved.map(item => item.id));
+    cleanupCandidates = cleanupCandidates.filter(item => !movedIds.has(item.id));
+    $('cleanup-status').textContent = moved.length + ' item(ns) enviado(s) à Lixeira.' + (failed.length ? ' ' + failed.length + ' não foram movidos; confira os detalhes e faça uma nova análise.' : '');
+    renderCleanupCandidates();
+    $('dashboard-cleanup-count').textContent = cleanupCandidates.length + ' item(ns) restantes para revisar';
+    $('dashboard-cleanup-detail').textContent = moved.length ? 'Limpeza concluída · itens enviados à Lixeira do Windows.' : 'Nenhum item foi movido.';
+    return { moved, failed };
+  } catch (error) {
+    $('cleanup-status').textContent = error.message;
+    updateCleanupSelection();
+    return { moved, failed, error: error.message };
+  } finally {
+    buttons.forEach(button => { button.disabled = false; });
+    $('cleanup-trash-button').textContent = 'Enviar selecionados à Lixeira';
+    $('cleanup-progress').classList.add('hidden');
+    $('cleanup-progress-label').classList.add('hidden');
+    $('dashboard-cleanup-progress').classList.add('hidden');
+    $('dashboard-cleanup-progress-label').classList.add('hidden');
+    $('dashboard-cleanup-count').closest('.dashboard-card').classList.remove('is-cleaning');
   }
 }
 
 async function moveSelectedCleanupToTrash() {
   const ids = [...document.querySelectorAll('.cleanup-item-check:checked')].map(check => check.dataset.id);
-  if (!ids.length || !cleanupReportId) return;
-  if (!confirm('Enviar ' + ids.length + ' item(ns) selecionado(s) para a Lixeira do Windows? Você poderá restaurá-los pela Lixeira antes de esvaziá-la.')) return;
-  const button = $('cleanup-trash-button');
-  button.disabled = true;
-  button.textContent = 'Enviando à Lixeira…';
-  try {
-    const response = await fetch('/api/cleanup/trash', { method: 'POST', headers, body: JSON.stringify({ scanId: cleanupReportId, ids, confirmed: true }) });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Não foi possível enviar os itens à Lixeira.');
-    const movedIds = new Set((data.moved || []).map(item => item.id));
-    cleanupCandidates = cleanupCandidates.filter(item => !movedIds.has(item.id));
-    $('cleanup-status').textContent = (data.moved || []).length + ' item(ns) enviado(s) à Lixeira.' + (data.failed?.length ? ' ' + data.failed.length + ' item(ns) não foram movidos; confira a seleção e tente novamente.' : '');
-    renderCleanupCandidates();
-    $('dashboard-cleanup-count').textContent = cleanupCandidates.length + ' item(ns) restantes para revisar';
-  } catch (error) {
-    $('cleanup-status').textContent = error.message;
-    updateCleanupSelection();
-  }
+  await moveCleanupIdsToTrash(ids);
+}
+
+async function optimizeTemporaryFiles() {
+  setView('optimization');
+  const report = await loadCleanupCandidates('temporary');
+  const items = report?.candidates || [];
+  if (!items.length) return;
+  await moveCleanupIdsToTrash(items.map(item => item.id), { confirmAction: true });
 }
 
 async function loadQuarantine() {
@@ -304,7 +360,7 @@ async function loadQuarantine() {
 
 document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => setView(button.dataset.view)));
 $('dashboard-scan-button').addEventListener('click', () => { setView('protection'); $('scan-computer-button').click(); });
-$('dashboard-cleanup-button').addEventListener('click', () => { setView('optimization'); loadCleanupCandidates(); });
+$('dashboard-temp-button').addEventListener('click', optimizeTemporaryFiles);
 $('select-target-button').addEventListener('click', async () => {
   try { const selected = await pickPath('target'); if (selected) $('target').value = selected; }
   catch (error) { displayResult({ result: 'partial', error: error.message }, 'Falha ao selecionar caminho'); }
@@ -353,7 +409,8 @@ $('threat-quarantine-button').addEventListener('click', async () => {
   if (errors.length) alert('Alguns arquivos não foram movidos:\n' + errors.join('\n'));
   await loadQuarantine();
 });
-$('cleanup-scan-button').addEventListener('click', loadCleanupCandidates);
+$('cleanup-scan-button').addEventListener('click', () => loadCleanupCandidates('all'));
+$('cleanup-temp-button').addEventListener('click', optimizeTemporaryFiles);
 $('cleanup-select-all').addEventListener('change', () => {
   document.querySelectorAll('.cleanup-item-check').forEach(check => { check.checked = $('cleanup-select-all').checked; });
   updateCleanupSelection();

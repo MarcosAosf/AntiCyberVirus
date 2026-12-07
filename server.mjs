@@ -73,7 +73,8 @@ const server = createServer(async (req, res) => {
   if (req.method === 'POST' && url.pathname === '/api/cleanup/scan') {
     if (!['application/json', 'application/json; charset=utf-8'].includes(req.headers['content-type'] ?? '')) return send(res, 415, JSON.stringify({ error: 'Use application/json.' }));
     try {
-      const report = await scanCleanupCandidates();
+      const body = await readJson(req);
+      const report = await scanCleanupCandidates({ scope: body.scope === 'temporary' ? 'temporary' : 'all' });
       const id = randomBytes(12).toString('hex');
       cleanupReports.set(id, report);
       setTimeout(() => cleanupReports.delete(id), 15 * 60 * 1000).unref?.();
