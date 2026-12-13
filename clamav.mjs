@@ -7,10 +7,11 @@ import os from 'node:os';
 const DAY = 24 * 60 * 60 * 1000;
 export function findClamAV() {
   const name = process.platform === 'win32' ? 'clamscan.exe' : 'clamscan';
-  for (const root of [process.env.ANTICYBERVIRUS_CLAMAV_ROOT, ...(process.env.PATH || '').split(path.delimiter)].filter(Boolean)) {
+  const bundled = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'AntiCyberVirus', 'Desktop', 'ClamAV');
+  for (const root of [process.env.ANTICYBERVIRUS_CLAMAV_ROOT, bundled, ...(process.env.PATH || '').split(path.delimiter)].filter(Boolean)) {
     if (!path.isAbsolute(root)) continue;
     if (existsSync(path.join(root, name))) return path.join(root, name);
-    if (root !== process.env.ANTICYBERVIRUS_CLAMAV_ROOT) continue;
+    if (root !== process.env.ANTICYBERVIRUS_CLAMAV_ROOT && root !== bundled) continue;
     try { for (const entry of readdirSync(root, { withFileTypes: true })) {
       if (entry.isDirectory() && !entry.isSymbolicLink() && existsSync(path.join(root, entry.name, name))) return path.join(root, entry.name, name);
     } } catch { /* Package not prepared. */ }
@@ -18,10 +19,13 @@ export function findClamAV() {
   return null;
 }
 export function clamDatabaseDirectory() {
-  return process.env.ANTICYBERVIRUS_CLAMAV_DB || path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'AntiCyberVirus', 'ClamAV', 'database');
+  if (process.env.ANTICYBERVIRUS_CLAMAV_DB) return process.env.ANTICYBERVIRUS_CLAMAV_DB;
+  const root = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'AntiCyberVirus');
+  const desktop = path.join(root, 'Desktop', 'ClamAV', 'database');
+  return existsSync(desktop) ? desktop : path.join(root, 'ClamAV', 'database');
 }
-function execute(executable, args) {
-  return new Promise(resolve => execFile(executable, args, { windowsHide: true, timeout: 15 * 60 * 1000, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }, (error, stdout = '', stderr = '') => resolve({ code: error ? error.code || 1 : 0, output: (stderr + '\n' + stdout).slice(-1800) })));
+function execute(executable, args, { signal } = {}) {
+  return new Promise(resolve => execFile(executable, args, { windowsHide: true, timeout: 15 * 60 * 1000, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024, ...(signal ? { signal } : {}) }, (error, stdout = '', stderr = '') => resolve({ code: error ? error.code || 1 : 0, output: (stderr + '\n' + stdout).slice(-1800) })));
 }
 
 export class ClamAVManager {
@@ -62,8 +66,11 @@ export class ClamAVManager {
     const freshclam = path.join(path.dirname(executable), process.platform === 'win32' ? 'freshclam.exe' : 'freshclam');
     const attemptedAt = new Date(this.now()).toISOString();
     let result;
-    try { result = await this.run(freshclam, [`--config-file=${config}`]); }
+    this.updateController = new AbortController();
+    try { result = await this.run(freshclam, [`--config-file=${config}`], { signal: this.updateController.signal }); }
     catch (error) { result = { code: 1, output: error.message }; }
+    if (this.updateController.signal.aborted) { this.updateController = null; throw new DOMException('Atualização encerrada com o serviço.', 'AbortError'); }
+    this.updateController = null;
     let saved;
     const complete = (await this.status()).databaseReady;
     if (result.code === 0 && complete) saved = { checkedAt: new Date(this.now()).toISOString(), attemptedAt, error: null, nextAttemptAt: null };
@@ -92,5 +99,6 @@ export class ClamAVManager {
       return { database: this.directory, updated: false, fresh: false, warning: error.message };
     } finally { if (abort) signal.removeEventListener('abort', abort); }
   }
+  async close() { this.updateController?.abort(); await this.flight?.catch(() => {}); }
 }
 export const clamAVManager = new ClamAVManager();

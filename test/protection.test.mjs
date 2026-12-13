@@ -88,3 +88,22 @@ test('Relatório: motivo parcial, hash integral e motores não executados explí
   assert.equal(report.coverage.engines.clamav, 'not_executed'); assert.equal(report.coverage.engines.defender, 'not_executed');
   assert.match(report.coverage.partial_reasons[0], /SHA-256/); assert.equal(report.files[0].sha256.length, 64);
 });
+
+test('Monitor: recupera pendências e confere mudanças desde o último inventário após reabrir', async t => {
+  const root = await fixture(t), watched = path.join(root, 'watched'); await mkdir(watched);
+  const existing = path.join(watched, 'existente.txt'); await writeFile(existing, 'primeira versão');
+  const first = new FileMonitor({ directory: root, roots: async () => [watched], busy: () => true, scan: async () => assert.fail('monitor ocupado') });
+  await first.setEnabled(true);
+  const pending = path.join(watched, 'pendente.txt'); await writeFile(pending, 'pendência'); await first.event(watched, 'pendente.txt', first.epoch);
+  await first.close();
+  await writeFile(existing, 'segunda versão, alterada enquanto fechado');
+  const scanned = [];
+  const second = new FileMonitor({ directory: root, roots: async () => [watched], busy: () => true, settle: 10, scan: async file => { scanned.push(file); return { result: 'no_detection' }; } });
+  t.after(async () => { await second.close(); });
+  await second.initialize();
+  assert.equal(second.enabled, true); assert.ok(second.status().recovered >= 1);
+  assert.ok(second.queue.has(pending)); assert.ok(second.queue.has(existing));
+  second.busy = () => false;
+  for (let attempt = 0; attempt < 100 && scanned.length < 2; attempt++) { await pause(20); await second.drain(); }
+  assert.deepEqual(new Set(scanned), new Set([pending, existing]));
+});

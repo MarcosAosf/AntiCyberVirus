@@ -1,6 +1,6 @@
 {
   "name": "anticybervirus",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "type": "module",
   "main": "desktop/main.cjs",
@@ -9,6 +9,7 @@
     "prepare:clamav": "node scripts/fetch-clamav.mjs",
     "scan": "node anticybervirus.mjs",
     "build:exe": "node build.mjs",
+    "build:native": "node scripts/build-native.mjs",
     "desktop": "electron .",
     "prebuild:desktop": "node scripts/fetch-clamav.mjs",
     "build:desktop": "npm run build:exe && electron-builder --win portable --x64",
@@ -39,9 +40,11 @@
     "files": [
       "desktop/main.cjs",
       "desktop/preload.cjs",
+      "desktop/resident.cjs",
       "package.json"
     ],
     "extraResources": [
+      { "from": "dist/AntiCyberVirusClamWorker.exe", "to": "AntiCyberVirusClamWorker.exe" },
       {
         "from": "dist/AntiCyberVirusService.exe",
         "to": "AntiCyberVirusService.exe"

@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { scanTarget, VERSION } from './scanner.mjs';
+import { residentEngine } from './resident-engine.mjs';
+import { clamAVManager } from './clamav.mjs';
 
 function usage() {
   return `AntiCyberVirus ${VERSION} — scanner local com motor estático próprio\n\nUso:\n  node anticybervirus.mjs <arquivo-ou-pasta> [--defender] [--clamav] [--json]\n\nO motor próprio é executado sempre. Ele calcula SHA-256 e aplica regras estáticas locais sem executar ou alterar arquivos.\n\nOpções:\n  --defender  Solicita verificação personalizada do Microsoft Defender sem remediação.\n  --clamav    Solicita varredura recursiva pelo clamscan instalado.\n  --json      Imprime relatório em JSON.\n  --help      Mostra esta ajuda.\n`;
@@ -49,4 +51,4 @@ async function main() {
 main().then(code => { process.exitCode = code; }).catch(error => {
   console.error(`AntiCyberVirus: ${error.message}`);
   process.exitCode = 2;
-});
+}).finally(async () => { residentEngine.close(); await clamAVManager.close(); });

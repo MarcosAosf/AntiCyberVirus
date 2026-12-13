@@ -76,9 +76,10 @@ function renderDashboardOperation(operation, lastScan) {
   currentDashboardOperation = operation;
   const p = operation?.progress || {};
   const active = operation?.status === 'running';
-  let total = p.total || p.files_discovered || 0;
-  const count = operation ? operationCount(operation) : 0;
-  const unknown = active && (operation.kind === 'review' || !total || ['discovery', 'clamav', 'microsoft-defender'].includes(p.stage));
+  const nativeProgress = p.stage === 'clamav' && p.engine_files_total > 0;
+  let total = nativeProgress ? p.engine_files_total : p.total || p.files_discovered || 0;
+  const count = nativeProgress ? p.engine_files_scanned || 0 : operation ? operationCount(operation) : 0;
+  const unknown = active && (operation.kind === 'review' || !total || ['discovery', 'clamav-update', 'clamav-loading', 'microsoft-defender'].includes(p.stage) || (p.stage === 'clamav' && !nativeProgress));
   const percent = operation?.status === 'completed' ? 100 : total ? Math.min(active ? 99.9 : 100, Math.floor(count / total * 1000) / 10) : 0;
   const ring = $('dashboard-ring'); ring.classList.toggle('working', Boolean(unknown)); ring.style.setProperty('--dashboard-angle', percent * 3.6 + 'deg');
   $('dashboard-percent').textContent = !operation ? 'Pronto' : unknown ? '…' : percent.toLocaleString('pt-BR') + '%';
@@ -86,7 +87,7 @@ function renderDashboardOperation(operation, lastScan) {
   if (operation && !unknown) ring.setAttribute('aria-valuenow', String(percent)); else ring.removeAttribute('aria-valuenow');
   ring.setAttribute('aria-valuetext', operation ? operationState(operation.status) + ' · ' + count + ' itens processados' : 'Nenhuma operação ativa');
   $('dashboard-operation-kind').textContent = operation ? operationKind(operation.kind).toUpperCase() : 'SEM OPERAÇÃO ATIVA';
-  $('dashboard-scan-state').textContent = operation ? operationState(operation.status) : 'Seu próximo passo';
+  $('dashboard-scan-state').textContent = nativeProgress && active ? 'ClamAV · ' + count.toLocaleString('pt-BR') + ' de ' + total.toLocaleString('pt-BR') : operation ? operationState(operation.status) : 'Seu próximo passo';
   $('dashboard-scan-detail').textContent = operation ? operationDescription(operation) : 'Verifique arquivos ou descubra o que ocupa espaço.';
   $('dashboard-operation-action').classList.toggle('hidden', !operation);
   $('dashboard-operation-action').textContent = active ? 'Acompanhar' : 'Ver resultado';

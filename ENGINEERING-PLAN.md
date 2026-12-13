@@ -1,10 +1,12 @@
 # Plano técnico do AntiCyberVirus
 
-## Estado atual — 0.8.0
+## Estado atual — 0.10.0
 
-O painel unificado, histórico persistente de 60 operações, recuperação após interrupção, exportação JSON, mapa de espaço e cache estático após conferência de SHA-256 estão implementados. A quarentena recebeu permissões restritas e metadados autenticados; o instalador Windows é gerado localmente, ainda sem assinatura digital de publicador.
+O desktop possui processo de proteção residente por usuário, sessão local privada, reconexão, ícone de bandeja e recuperação supervisionada. O ClamAV oficial pode operar em worker persistente por stdio privado, com verificação de conteúdo, base recarregada após atualização e alternativa explícita por clamscan. A fila e o último inventário do monitor são persistidos atomicamente para repetir apenas análises de leitura. O painel oferece progresso real por arquivo, cobertura e estados de motor/serviço.
 
-Permanecem como limites a cobertura experimental do motor, a ausência de proteção própria em tempo real, os alertas moderados da cadeia de desenvolvimento e a necessidade de um certificado de publicação. O conteúdo das amostras em quarentena não é criptografado, e a proteção não cobre código malicioso na mesma conta ou com privilégios administrativos. Consulte [README.md](README.md) e [CHANGELOG.md](CHANGELOG.md) para o comportamento atual.
+Ainda não há serviço privilegiado do SCM, minifiltro de bloqueio por acesso, provedor AMSI registrado, autoproteção contra a mesma conta ou administrador, instalador assinado ou avaliação independente de eficácia. O projeto não registra um antivírus substituto na Segurança do Windows e não desativa o Defender.
+
+Próximas etapas: cobertura de compactados e conteúdo inacessível, isolamento de snapshots, políticas verificáveis, métricas de falsos positivos e atualizações autenticadas do próprio aplicativo. Componentes de bloqueio exigem laboratório Windows/WDK e cadeia de assinatura antes de instalação no endpoint em uso.
 
 ## Plano original — versão 0.7.3
 

@@ -115,6 +115,7 @@ async function refreshStatus() {
     const response = await fetch('/api/status', { headers: { 'x-anticybervirus-token': token } });
     if (!response.ok) throw new Error('Falha de conexão');
     const data = await response.json();
+    $('product-version').textContent = 'ANÁLISE LOCAL · ' + data.version;
     $('connection').textContent = 'LOCAL · CONECTADO';
     $('connection').className = 'pill connected';
     const d = data.defender;
@@ -198,10 +199,13 @@ async function runScan(body, button, title) {
       const status = await statusResponse.json();
       if (!statusResponse.ok) throw new Error(status.error || 'Não foi possível consultar o progresso.');
       const p = status.progress || {};
-      const engineStage = p.stage === 'microsoft-defender' ? 'Microsoft Defender: ' : p.stage === 'clamav' ? 'ClamAV: ' : p.stage === 'clamav-update' ? 'Definições ClamAV: ' : '';
+      const engineStage = p.stage === 'microsoft-defender' ? 'Microsoft Defender: ' : p.stage === 'clamav' ? 'ClamAV: ' : p.stage === 'clamav-update' ? 'Definições ClamAV: ' : p.stage === 'clamav-loading' ? 'Motor persistente: ' : '';
       if (p.stage === 'discovery') {
         updateScanIndicator(null, 'Preparando arquivos…', (p.files_discovered || 0).toLocaleString('pt-BR') + ' arquivo(s) localizados. O percentual começa quando a lista estiver pronta.', true);
-      } else if (p.stage === 'microsoft-defender' || p.stage === 'clamav' || p.stage === 'clamav-update') {
+      } else if (p.stage === 'clamav' && p.engine_files_total > 0) {
+        const percent = Math.min(99, Math.floor((p.engine_files_scanned || 0) / p.engine_files_total * 100));
+        updateScanIndicator(percent, 'ClamAV · motor persistente', (p.engine_files_scanned || 0) + ' de ' + p.engine_files_total + ' arquivos processados pelo ClamAV.', false);
+      } else if (p.stage === 'microsoft-defender' || p.stage === 'clamav' || p.stage === 'clamav-update' || p.stage === 'clamav-loading') {
         updateScanIndicator(null, engineStage.trim() + 'verificação adicional', 'Este mecanismo não informa percentual próprio. ' + (p.files_scanned || 0).toLocaleString('pt-BR') + ' arquivos já passaram pelo motor local.', true);
       } else {
         const total = p.files_discovered || 0;
@@ -691,6 +695,7 @@ async function refreshProtection() {
     $('monitor-queued').textContent = m.queued; $('monitor-processed').textContent = m.processed; $('monitor-dropped').textContent = m.dropped;
     $('monitor-warning').textContent = m.warning || ''; $('monitor-warning').classList.toggle('hidden', !m.warning);
     $('monitor-note').textContent = m.note;
+    $('service-state').textContent = data.service?.resident ? 'Serviço residente ativo · fechar a janela mantém a proteção em segundo plano. Use o ícone próximo ao relógio para abrir ou encerrar.' : 'Execução vinculada ao processo atual. Não há serviço do sistema instalado.';
     monitorFindingId = m.lastFinding?.operationId;
     $('monitor-finding').classList.toggle('hidden', !monitorFindingId);
     if (monitorFindingId) {
@@ -703,6 +708,7 @@ async function refreshProtection() {
     monitorReportId = m.last?.operationId; $('monitor-report').classList.toggle('hidden', !monitorReportId);
     $('definitions-state').textContent = c.note + (c.checkedAt ? ' Última conferência: ' + new Date(c.checkedAt).toLocaleString('pt-BR') + '.' : '') + (c.nextAttemptAt ? ' Nova tentativa após ' + new Date(c.nextAttemptAt).toLocaleString('pt-BR') + '.' : '');
     $('definitions-error').textContent = c.error || '';
+    if (data.engine?.state === 'ready') $('definitions-state').textContent += ' Motor persistente carregado · ' + (data.engine.info?.signatures || 0).toLocaleString('pt-BR') + ' assinaturas · ' + data.engine.filesScanned + ' arquivo(s) processados.';
     $('definitions-update').disabled = !c.available || c.state === 'updating';
     $('clam-state').textContent = clamStateLabel(c); $('clam-detail').textContent = c.note; setDot('clam-dot', c.fresh && c.state !== 'updating');
   } catch (error) { $('monitor-warning').classList.remove('hidden'); $('monitor-warning').textContent = 'Estado do monitor indisponível: ' + error.message; }
@@ -728,3 +734,19 @@ $('monitor-finding').addEventListener('click', async () => {
   try { const operation = await optimizationRequest('/api/operations/item?id=' + encodeURIComponent(monitorFindingId)); showThreatPrompt(operation.id, operation.result); }
   catch (error) { await showNotice(error.message); }
 });
+
+async function refreshBackgroundSettings() {
+  if (!window.antiCyberVirus?.backgroundSettings) return;
+  try {
+    const settings = await window.antiCyberVirus.backgroundSettings();
+    $('startup-option').classList.toggle('hidden', !settings.resident);
+    $('startup-enabled').checked = settings.startup;
+  } catch { /* Connection state is shown by the service panel. */ }
+}
+$('startup-enabled').addEventListener('change', async () => {
+  const control = $('startup-enabled'); control.disabled = true;
+  try { const value = await window.antiCyberVirus.setStartup(control.checked); control.checked = value.startup; }
+  catch (error) { await showNotice(error.message); await refreshBackgroundSettings(); }
+  finally { control.disabled = false; }
+});
+void refreshBackgroundSettings();

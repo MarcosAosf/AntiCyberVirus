@@ -1,6 +1,8 @@
+import { RuntimeSession } from './runtime-session.mjs';
+import { residentEngine } from './resident-engine.mjs';
 import { FileMonitor } from './file-monitor.mjs';
 import { clamAVManager } from './clamav.mjs';
-import { OperationStore } from './operations.mjs';
+import { OperationStore, dataDirectory } from './operations.mjs';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +29,9 @@ let cleanupBusy = false;
 const operations = new OperationStore();
 const operationsReady = operations.initialize();
 const cleanupRuns = new Map();
+const resident = process.env.ANTICYBERVIRUS_RESIDENT === '1';
+const runtimeSession = new RuntimeSession(dataDirectory());
+let shuttingDown = false;
 let scanStarting = false;
 let monitorChanging = false;
 const monitor = new FileMonitor({
@@ -140,8 +145,18 @@ async function handleRequest(req, res) {
       return send(res, 200, body, type);
     } catch { return send(res, 404, 'Não encontrado.'); }
   }
+  if (req.method === 'GET' && url.pathname === '/api/session') {
+    return send(res, 200, JSON.stringify({ product: 'AntiCyberVirus', protocol: 1, session: runtimeSession.id, pid: process.pid, version: VERSION, resident }));
+  }
+  if (req.method === 'POST' && url.pathname === '/api/service/shutdown') {
+    await readJson(req);
+    if (activeScans.size || scanStarting || cleanupBusy || [...cleanupJobs.values()].some(job => job.status === 'running')) return send(res, 409, JSON.stringify({ error: 'Há uma operação em andamento. Aguarde ou cancele a análise; uma limpeza precisa confirmar o lote atual antes de encerrar.' }));
+    send(res, 202, JSON.stringify({ status: 'stopping' }));
+    setImmediate(() => { void shutdownService(); }); return;
+  }
+  if (shuttingDown && req.method === 'POST') return send(res, 503, JSON.stringify({ error: 'O serviço está encerrando.' }));
   if (req.method === 'GET' && url.pathname === '/api/protection') {
-    return send(res, 200, JSON.stringify({ monitor: monitor.status(), clamav: await clamAVManager.status() }));
+    return send(res, 200, JSON.stringify({ monitor: monitor.status(), clamav: await clamAVManager.status(), engine: residentEngine.status(), service: { resident, pid: process.pid, version: VERSION } }));
   }
   if (req.method === 'POST' && url.pathname === '/api/protection/monitor') {
     const body = await readJson(req);
@@ -358,13 +373,34 @@ const server = createServer((req, res) => { void handleRequest(req, res).catch(e
 let port = 0;
 server.on('listening', () => {
   port = server.address().port;
-  void monitor.initialize().catch(() => {});
-  const updateDefinitions = () => { void clamAVManager.update().catch(() => {}); };
-  const firstUpdate = setTimeout(updateDefinitions, 15000); firstUpdate.unref();
-  setInterval(updateDefinitions, 60 * 60 * 1000).unref();
-  console.log(`AntiCyberVirus ${VERSION} disponível somente neste computador: http://127.0.0.1:${port}/?token=${token}`);
-  console.log('Mantenha esta janela aberta durante o uso; Ctrl+C encerra o aplicativo.');
+  void (async () => {
+    if (resident) await runtimeSession.publish({ port, token, version: VERSION });
+    void monitor.initialize().catch(() => {});
+    const updateDefinitions = () => { if (!shuttingDown) void clamAVManager.update().catch(() => {}); };
+    const firstUpdate = setTimeout(updateDefinitions, 15000); firstUpdate.unref();
+    setInterval(updateDefinitions, 60 * 60 * 1000).unref();
+    console.log(`AntiCyberVirus ${VERSION} disponível somente neste computador: http://127.0.0.1:${port}/?token=${token}`);
+    console.log(resident ? 'Serviço residente ativo; a janela pode reconectar sem encerrar a proteção.' : 'Mantenha esta janela aberta durante o uso; Ctrl+C encerra o aplicativo.');
+  })().catch(error => { console.error(error.message); void shutdownService(1); });
 });
+async function shutdownService(code = 0) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  for (const job of activeScans.values()) job.controller.abort();
+  for (const job of cleanupJobs.values()) if (job.status === 'running') job.controller.abort();
+  for (const control of cleanupRuns.values()) control.cancelled = true;
+  try {
+    // Shutdown from the UI refuses active work. Signal handling only stops at confirmed batch boundaries.
+    while (cleanupBusy) await new Promise(resolve => setTimeout(resolve, 100));
+    await monitor.close(); residentEngine.close(); await clamAVManager.close();
+    await Promise.allSettled([...activeScans.values()].map(job => job.completion));
+    await operations.close();
+    if (resident) await runtimeSession.close();
+    server.close(() => { process.exitCode = code; }); server.closeAllConnections();
+  } catch (error) { console.error('Falha ao encerrar com confirmação: ' + error.message); process.exitCode = 1; }
+}
+process.once('SIGINT', () => { void shutdownService(); });
+process.once('SIGTERM', () => { void shutdownService(); });
 operationsReady.then(() => server.listen(0, '127.0.0.1')).catch(error => { console.error(error.message); process.exitCode = 1; });
 setInterval(() => { void sampleProgramUsage(); }, 60000).unref();
 void sampleProgramUsage();

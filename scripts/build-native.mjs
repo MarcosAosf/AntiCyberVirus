@@ -1,0 +1,11 @@
+import { execFileSync } from 'node:child_process';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+if (process.platform !== 'win32') throw new Error('O worker nativo requer Windows x64.');
+const root = fileURLToPath(new URL('..', import.meta.url));
+const compiler = path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
+await mkdir(path.join(root, 'dist'), { recursive: true });
+execFileSync(compiler, ['/nologo', '/optimize+', '/platform:x64', '/target:exe', '/reference:System.Web.Extensions.dll', '/out:' + path.join(root, 'dist', 'AntiCyberVirusClamWorker.exe'), path.join(root, 'native', 'ClamWorker.cs')], { stdio: 'inherit', windowsHide: true });
+console.log('Worker privado do ClamAV compilado.');

@@ -1,5 +1,16 @@
 # Atualizações
 
+## 0.10.0 — 13/12/2026
+
+- Processo residente por usuário separado da janela, sessão privada autenticada, ícone de bandeja, reconexão e recuperação supervisionada de falhas.
+- Inicialização com Windows opcional, controles explícitos de encerramento e recusa de encerrar durante operações pendentes.
+- Worker privado usando libclamav 1.5.5, base carregada uma vez, sem porta de rede para o motor, com cancelamento e limites de reinício.
+- Conferência de SHA-256 e bloqueio de leitura durante a análise nativa; achados com identidade instável não autorizam quarentena.
+- Fila e inventário preservados atomicamente para recuperar análises de leitura e mudanças desde o último inventário.
+- Progresso por arquivo no motor persistente, estado do serviço e quantidade de assinaturas no painel.
+- Encerramento da CLI libera o worker; definições preparadas pelo desktop também são reconhecidas pela CLI.
+- Testes de protocolo, cancelamento, falhas, recarga de base, sessão, persistência e ciclo de vida da interface.
+
 ## 0.9.0 — 13/12/2026
 
 - ClamAV selecionado por padrão e disponível no desenvolvimento após preparar o pacote oficial.

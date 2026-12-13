@@ -11,6 +11,7 @@ const executable = path.join(out, 'AntiCyberVirusService.exe');
 const configPath = path.join(out, 'sea-config.json');
 
 await mkdir(out, { recursive: true });
+await import('./scripts/build-native.mjs');
 await build({
   entryPoints: [path.join(root, 'server.mjs')],
   outfile: main,

@@ -1,3 +1,4 @@
+import { residentEngine } from './resident-engine.mjs';
 import { findClamAV, clamAVManager } from './clamav.mjs';
 import { quarantinePaths, inheritQuarantinePermissions, prepareQuarantine, readQuarantineMetadata, writeQuarantineMetadata } from './quarantine-integrity.mjs';
 import { StaticAnalysisCache } from './scan-cache.mjs';
@@ -9,7 +10,7 @@ import path from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
 import { getAsset, isSea } from 'node:sea';
 
-export const VERSION = '0.9.0';
+export const VERSION = '0.10.0';
 export const ENGINE_VERSION = '0.3.0';
 const SAMPLE_LIMIT = 16 * 1024 * 1024;
 const MAX_FILES = 100000;
@@ -443,7 +444,35 @@ $items | ConvertTo-Json -Compress -Depth 3
   catch { return []; }
 }
 
-export async function runClamAV(target, { signal, onProgress } = {}) {
+async function runResidentClamAV(identities, executable, databaseState, { signal, onProgress }) {
+  const runtime = path.dirname(executable), database = databaseState.database;
+  onProgress?.({ stage: 'clamav-loading', current_path: 'Preparando motor persistente…' });
+  if (identities.size) await residentEngine.ensure(runtime, database, signal);
+  const findings = [], verified = [], warnings = []; let processed = 0, scanned = 0, errors = 0, cancelled = false;
+  for (const [file, expectedSha256] of identities) {
+    if (signal?.aborted) { cancelled = true; break; }
+    onProgress?.({ stage: 'clamav', current_path: file, engine_files_total: identities.size, engine_files_scanned: processed });
+    try {
+      const result = await residentEngine.scan(file, { runtime, database, signal, expectedSha256 });
+      if (result.status === 'scan_error') { errors++; if (warnings.length < 100) warnings.push(file + ': ' + (result.error || 'Falha de leitura.')); }
+      else if (result.status === 'partial') { if (warnings.length < 100) warnings.push(file + ': ' + result.label); }
+      else {
+        scanned++;
+        if (result.status === 'detection' && findings.length < MAX_FINDINGS_IN_REPORT) {
+          findings.push(file + ': ' + result.label + ' FOUND'); verified.push({ path: file, label: result.label, sha256: result.sha256, bytes: result.bytes });
+        }
+      }
+    } catch (error) {
+      if (error.name === 'AbortError') { cancelled = true; break; }
+      errors++; warnings.push('Motor persistente interrompido: ' + error.message); break;
+    }
+    processed++;
+  }
+  onProgress?.({ stage: 'clamav', engine_files_total: identities.size, engine_files_scanned: processed });
+  return { status: findings.length ? 'detection' : cancelled ? 'cancelled' : errors ? 'scan_error' : 'no_detection', mode: 'resident-library', files_scanned: scanned, files_processed: processed, files_requested: identities.size, findings, verified_findings: verified, coverage_warnings: warnings, definitions_fresh: databaseState.fresh, warning: databaseState.warning, database_updated: databaseState.updated, cancelled, engine: residentEngine.status() };
+}
+
+export async function runClamAV(target, { signal, onProgress, identities } = {}) {
   const executable = findClamAV();
   if (!executable) return { status: 'unavailable_or_error', message: 'ClamAV não foi encontrado.' };
   let databaseState;
@@ -452,8 +481,17 @@ export async function runClamAV(target, { signal, onProgress } = {}) {
     if (error.name === 'AbortError') return { status: 'cancelled' };
     return { status: 'scan_error', message: error.message };
   }
+  let residentFailure;
+  if (identities && process.env.ANTICYBERVIRUS_DISABLE_NATIVE_ENGINE !== '1' && residentEngine.status().available) {
+    try { return await runResidentClamAV(identities, executable, databaseState, { signal, onProgress }); }
+    catch (error) {
+      if (error.name === 'AbortError') return { status: 'cancelled' };
+      residentFailure = 'Motor persistente indisponível; usando clamscan: ' + error.message;
+    }
+  }
   const targets = scanPaths(target);
   const outputs = [], findings = [], coverageWarnings = [];
+  if (residentFailure) coverageWarnings.push(residentFailure);
   let filesScanned = 0, findingsTotal = 0, cancelled = false, hasErrors = false;
   for (const scanPath of targets) {
     onProgress?.({ stage: 'clamav', current_path: scanPath });
@@ -474,7 +512,7 @@ export async function runClamAV(target, { signal, onProgress } = {}) {
     }
   }
   if (findingsTotal > findings.length) coverageWarnings.push('Relatório de achados limitado a ' + MAX_FINDINGS_IN_REPORT + ' entradas.');
-  const state = { files_scanned: filesScanned, findings_total: findingsTotal, findings, output: outputs, coverage_warnings: coverageWarnings, definitions_fresh: databaseState.fresh, warning: databaseState.warning, database_updated: databaseState.updated, limits: { fileMiB: 100, containerMiB: 256, recursion: 16, containerFiles: 10000, fileTimeMs: 120000 }, cancelled };
+  const state = { mode: 'command-line', files_scanned: filesScanned, findings_total: findingsTotal, findings, output: outputs, coverage_warnings: coverageWarnings, definitions_fresh: databaseState.fresh, warning: databaseState.warning, database_updated: databaseState.updated, limits: { fileMiB: 100, containerMiB: 256, recursion: 16, containerFiles: 10000, fileTimeMs: 120000 }, cancelled };
   return { ...state, status: findingsTotal ? 'detection' : cancelled ? 'cancelled' : hasErrors ? 'scan_error' : 'no_detection' };
 
 }
@@ -487,6 +525,7 @@ export async function scanTarget(target, { defender = false, clamav = false, sig
   const cache = incremental ? await new StaticAnalysisCache(cacheDirectory).load() : null;
   let cacheHits = 0;
   const records = [];
+  const identities = new Map();
   const progress = { files_scanned: 0, files_discovered: 0, errors_count: 0, errors: [], roots: [], current_path: '', limit_reached: false };
   const counts = { detected: 0, suspicious: 0, test_signature: 0, partial_sample: 0 };
   let lastProgressAt = 0;
@@ -510,6 +549,7 @@ export async function scanTarget(target, { defender = false, clamav = false, sig
         try {
           const record = await inspectFile(file, signatures, signal, cache);
           progress.files_scanned++;
+          identities.set(file, record.sha256);
           if (record.static_cache_hit) cacheHits++;
           const verdict = record.own_engine.verdict;
           record.detections = verdict === 'detected' ? ['AntiCyberVirus · assinatura local']
@@ -542,7 +582,7 @@ export async function scanTarget(target, { defender = false, clamav = false, sig
   let externalDefender = null;
   let externalClamav = null;
   if (defender && !cancelled) externalDefender = await runDefender(computer ? COMPUTER_SCOPE : target, { signal, onProgress });
-  if (clamav && !cancelled) externalClamav = await runClamAV(computer ? COMPUTER_SCOPE : target, { signal, onProgress });
+  if (clamav && !cancelled) externalClamav = await runClamAV(computer ? COMPUTER_SCOPE : target, { signal, onProgress, identities });
   if (externalDefender?.status === 'cancelled' || externalClamav?.status === 'cancelled' || externalClamav?.cancelled) cancelled = true;
   for (const item of externalDefender?.findings ?? []) {
     const absoluteFile = path.resolve(item.path);
@@ -562,10 +602,17 @@ export async function scanTarget(target, { defender = false, clamav = false, sig
     const label = separator > 0 ? line.slice(separator + 2) : '';
     if (!label.endsWith(' FOUND') || !path.isAbsolute(file)) continue;
     const absoluteFile = path.resolve(file);
+    const confirmed = externalClamav.verified_findings?.find(item => item.path === absoluteFile);
+    const actual = confirmed || await hashFile(absoluteFile).catch(() => null);
+    if (!actual || !identities.has(absoluteFile) || actual.sha256 !== identities.get(absoluteFile)) {
+      externalClamav.coverage_warnings ||= [];
+      externalClamav.coverage_warnings.push('Achado sem identidade estável para quarentena: ' + absoluteFile);
+      continue;
+    }
     const existing = records.find(record => record.path === absoluteFile);
     if (existing) { existing.detections = [...new Set([...(existing.detections ?? []), 'ClamAV'])]; continue; }
     try {
-      const identity = await hashFile(absoluteFile);
+      const identity = actual;
       records.push({ path: absoluteFile, sha256: identity.sha256, bytes: identity.bytes, detections: ['ClamAV'], local_signature: { label: label.slice(0, -6).trim() }, own_engine: { verdict: 'no_detection', findings: [], engine: { coverage: 'external_detection' } } });
     } catch { /* A origem mudou ou não está acessível; não a ofereça para quarentena. */ }
   }

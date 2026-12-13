@@ -1,6 +1,6 @@
 # AntiCyberVirus
 
-Aplicativo desktop experimental para Windows com análise local de arquivos, limpeza revisável e um painel de acompanhamento em português. **Versão atual: 0.9.0.**
+Aplicativo desktop experimental para Windows com análise local de arquivos, limpeza revisável e um painel de acompanhamento em português. **Versão atual: 0.10.0.**
 
 > Complementa a proteção do Windows. Não substitui o Microsoft Defender nem oferece proteção própria em tempo real.
 
@@ -8,7 +8,18 @@ Aplicativo desktop experimental para Windows com análise local de arquivos, lim
 
 *Captura real da interface em ambiente de teste, com arquivos descartáveis e resultados ilustrativos. Não representa uma avaliação de eficácia antivírus.*
 
-## Novidades da versão 0.9.0
+## Novidades da versão 0.10.0
+
+- **Processo de proteção residente por usuário:** separado da janela, com reconexão autenticada por sessão privada, ícone próximo ao relógio, opção de iniciar com o Windows e recuperação supervisionada após falha. Fechar a janela a oculta; o menu do ícone oferece encerramento explícito. Não é um serviço privilegiado do SCM nem bloqueio por acesso.
+- **ClamAV persistente:** worker Windows x64 usando `libclamav` oficial 1.5.5, carregando a base uma vez e recebendo solicitações por canais privados de entrada/saída. Não abre porta de rede para o motor. Mudanças nas definições recarregam o processo no próximo uso. Se a preparação falhar, o relatório informa a alternativa por `clamscan`.
+- **Identidade do conteúdo:** o worker confere SHA-256 e mantém um bloqueio de leitura durante a análise nativa. Mudanças em relação à análise estática impedem atribuir o veredito ao novo conteúdo. Achados externos sem identidade estável não são oferecidos para quarentena.
+- **Fila e inventário preservados:** snapshots atômicos com sincronização em disco, recuperação de pendências e conferência de mudanças desde o último inventário dentro dos limites. Somente análises de leitura podem ser repetidas na recuperação; limpezas nunca são retomadas automaticamente.
+- **Progresso do motor:** contagem e percentual por arquivo no ClamAV persistente, quantidade de assinaturas carregadas e estado do processo no painel.
+- **Encerramento controlado:** solicitações autenticadas recusam desligar com operações ativas. Atualizadores e motor são encerrados junto ao serviço; os registros são fechados após confirmação.
+
+No teste local com definições oficiais, a preparação inicial levou cerca de 9–12 segundos; uma segunda análise de arquivo pequeno levou aproximadamente 24 ms sem recarregar a base. Isso mede latência nesses arquivos e nesta máquina, não eficácia contra malware ou desempenho de uma varredura completa.
+
+## Recursos da versão 0.9.0
 
 - **ClamAV selecionado por padrão:** preparação da base oficial, conferência de main/daily, atualização ao iniciar e verificação a cada hora enquanto aberto. Uma atualização bem-sucedida vale por 24 horas; falhas aplicam espera de seis horas antes de tentar novamente.
 - **Estado explícito das definições:** ausentes, atualizadas, sem atualização confirmada, atualizando e indisponíveis. O painel mostra a última conferência, a falha e a próxima tentativa. FreshClam verifica e testa suas bases; o motor também precisa conseguir carregá-las para produzir resultado.
@@ -19,7 +30,9 @@ Aplicativo desktop experimental para Windows com análise local de arquivos, lim
 
 ### Limites do monitoramento
 
-O monitor fica desligado inicialmente e pode ser ativado no painel. A preferência é preservada. Ele funciona somente enquanto o aplicativo está aberto e **não bloqueia execução nem substitui proteção por acesso do Windows**. Arquivos presentes ao ativar, reiniciar ou conectar uma unidade entram na linha de base e exigem análise manual; não são verificados automaticamente nesse momento. Eventos podem ser perdidos; a conferência periódica reduz lacunas dentro dos limites informados. Pastas `.git`, `node_modules`, Lixeira e pastas de sistema de volumes são ignoradas. Mudanças enquanto o aplicativo está fechado não são reconstruídas. A fila é volátil; relatórios concluídos são preservados no histórico, limitado a 60 operações.
+O monitor fica desligado inicialmente e pode ser ativado no painel. A preferência é preservada. No desktop residente, fechar a janela mantém o processo de proteção ativo, acessível pelo ícone próximo ao relógio. Encerrar a proteção pelo menu ou sair da sessão Windows a interrompe. A opção de iniciar com o Windows é explícita e não é ativada automaticamente.
+
+A fila e o último inventário são preservados. Ao reabrir, o monitor confere pendências e alterações desde o último inventário dentro dos limites. Arquivos já existentes na primeira ativação ou ao conectar uma nova unidade exigem análise manual. Eventos podem ser perdidos; a reconciliação periódica reduz lacunas. Pastas `.git`, `node_modules`, Lixeira e pastas de sistema de volumes são ignoradas. Limites: 20 mil entradas de inventário e 500 pendências. Os relatórios ficam no histórico das últimas 60 operações. **O monitor não bloqueia execução nem substitui proteção por acesso do Windows.**
 
 A atualização compartilhada de definições pode continuar após cancelar uma análise. Sem base main/daily, o ClamAV não produz veredito. Se a atualização falhar com uma base existente, a análise pode continuar com aviso de definições sem atualização confirmada. Sem certificado de publicador e sem validação independente de eficácia, o produto continua experimental.
 
@@ -41,7 +54,7 @@ O histórico das mudanças está em [CHANGELOG.md](CHANGELOG.md).
 
 ## Executar no Windows
 
-Requisitos: Windows x64 e Node.js **26.9 ou mais recente**. A instalação das dependências precisa de conexão com a internet.
+Requisitos de desenvolvimento: Windows x64, .NET Framework 4.x (compilador `csc.exe` do Windows) e Node.js **26.9 ou mais recente**. A instalação das dependências precisa de conexão com a internet.
 
 ```powershell
 npm ci
@@ -64,8 +77,8 @@ Também é possível abrir pelo arquivo `start-desktop.cmd` após instalar as de
 Artefatos gerados localmente:
 
 - Serviço: `dist/AntiCyberVirusService.exe`.
-- Portátil: `dist-desktop/AntiCyberVirus-0.9.0-x64.exe`.
-- Instalador: `dist-desktop/AntiCyberVirus-Setup-0.9.0-x64.exe`.
+- Portátil: `dist-desktop/AntiCyberVirus-0.10.0-x64.exe`.
+- Instalador: `dist-desktop/AntiCyberVirus-Setup-0.10.0-x64.exe`.
 
 Os executáveis locais ainda estão **sem assinatura digital de publicador**. A assinatura depende da configuração de um certificado de publicação. O build não publica nem instala o aplicativo automaticamente. Instaladores e pacotes de terceiros não são armazenados no histórico Git.
 
@@ -104,6 +117,9 @@ Os dados ficam no perfil local do usuário:
 | Local em `%LOCALAPPDATA%/AntiCyberVirus/` | Conteúdo |
 | --- | --- |
 | `monitor.json` | Preferência local do monitoramento |
+| `monitor-queue.json` e `monitor-baseline.json` | Pendências e último inventário para recuperação de análises |
+| `runtime/session.json` | Sessão local privada para a interface reconectar ao processo residente |
+| `EngineTemp/` | Temporários do motor nativo com acesso restrito |
 | `Desktop/ClamAV/database/update-state.json` | Conferências e falhas de atualização no desktop |
 | `operations/` | Últimas 60 operações e seus resultados |
 | `optimization.json` | Exceções, observação opcional e resumos de limpezas |
@@ -127,7 +143,7 @@ Na auditoria local de 13/12/2026, a atualização de `tar` para a série 8 remov
 
 ## Validação e documentação
 
-A versão 0.9.0 passou em **23 testes locais**, incluindo atualização/cancelamento do ClamAV, fila e estabilidade do monitor, limites e cobertura, além dos testes anteriores, cobrindo API, interface adaptável, recarga durante limpeza, relatório agrupado, exportação, recuperação após interrupção, cache por conteúdo e integridade da quarentena. Os testes Windows usam diretórios isolados e arquivos descartáveis criados pelo próprio teste. O ClamAV oficial foi executado com definições reais sobre um arquivo benigno e sobre um arquivo descartável acima do limite de tamanho; limites de cobertura não são classificados como malware. Os testes simulados de atualização não substituem esse teste de integração nem uma avaliação independente de eficácia.
+A versão 0.10.0 acrescenta testes do motor persistente, recuperação da fila, sessão privada, fechamento de janela e recuperação após falha. A versão 0.9.0 passou em **23 testes locais**, incluindo atualização/cancelamento do ClamAV, fila e estabilidade do monitor, limites e cobertura, além dos testes anteriores, cobrindo API, interface adaptável, recarga durante limpeza, relatório agrupado, exportação, recuperação após interrupção, cache por conteúdo e integridade da quarentena. Os testes Windows usam diretórios isolados e arquivos descartáveis criados pelo próprio teste. O ClamAV oficial foi executado com definições reais sobre um arquivo benigno e sobre um arquivo descartável acima do limite de tamanho; limites de cobertura não são classificados como malware. Os testes simulados de atualização não substituem esse teste de integração nem uma avaliação independente de eficácia.
 
 O [workflow Windows](https://github.com/MarcosAosf/AntiCyberVirus/actions/workflows/test.yml) executa os testes e compila o serviço em pushes e pull requests. Isso não equivale a um teste de eficácia contra malware.
 

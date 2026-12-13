@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, shell, screen } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell, screen, Tray, Menu, nativeImage } = require('electron');
 const { spawn, execFile } = require('node:child_process');
 const { existsSync, mkdirSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
@@ -11,6 +11,69 @@ let service = null;
 let mainWindow = null;
 let clamavRoot = null;
 let trustedOrigin = null;
+let residentSession = null;
+let tray = null;
+let quitting = false;
+let watchdog = null;
+let recoveringService = false;
+let serviceFailures = [];
+const attachedLifetime = process.env.ANTICYBERVIRUS_TEST_LIFETIME === '1';
+const residentClient = require('./resident.cjs');
+const dataDirectory = path.dirname(desktopProfile);
+function loginOptions() { return { path: app.getPath('exe'), args: app.isPackaged ? ['--background'] : [app.getAppPath(), '--background'] }; }
+function loginSettings() { return app.getLoginItemSettings(loginOptions()); }
+function showMainWindow() {
+  if (!mainWindow && residentSession) createWindow(residentSession.url);
+  if (mainWindow) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.show(); mainWindow.focus(); }
+}
+function trayIcon() {
+  const size = 32, bitmap = Buffer.alloc(size * size * 4);
+  for (let y = 3; y < 29; y++) for (let x = 4; x < 28; x++) {
+    if (y < 18 || Math.abs(x - 15.5) < (29 - y) * 1.1) {
+      const offset = (y * size + x) * 4; bitmap[offset] = 125; bitmap[offset + 1] = 220; bitmap[offset + 2] = 106; bitmap[offset + 3] = 255;
+      if ((x >= 9 && x <= 15 && Math.abs(y - (x + 4)) < 2) || (x >= 14 && x <= 23 && Math.abs(y - (33 - x)) < 2)) { bitmap[offset] = 35; bitmap[offset + 1] = 55; bitmap[offset + 2] = 20; }
+    }
+  }
+  return nativeImage.createFromBitmap(bitmap, { width: size, height: size, scaleFactor: 1 });
+}
+async function quitProtection() {
+  quitting = true;
+  try {
+    if (residentSession) await residentClient.shutdown(residentSession);
+    quitting = true; clearInterval(watchdog); app.quit();
+  } catch (error) { quitting = false; await dialog.showMessageBox(mainWindow || undefined, { type: 'info', title: 'Proteção em andamento', message: error.message }); }
+}
+function refreshTray() {
+  if (!tray) return;
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Abrir AntiCyberVirus', click: showMainWindow },
+    { label: recoveringService ? 'Recuperando serviço…' : 'Serviço de proteção residente', enabled: false },
+    { type: 'separator' },
+    { label: 'Iniciar com o Windows', type: 'checkbox', checked: loginSettings().openAtLogin, click: item => { app.setLoginItemSettings({ ...loginOptions(), openAtLogin: item.checked }); refreshTray(); } },
+    { type: 'separator' },
+    { label: 'Encerrar proteção e aplicativo', click: () => { void quitProtection(); } },
+  ]));
+}
+function createTray() {
+  tray = new Tray(trayIcon()); tray.setToolTip('AntiCyberVirus · proteção em segundo plano');
+  tray.on('double-click', showMainWindow); refreshTray();
+}
+async function watchService() {
+  if (quitting || recoveringService || attachedLifetime) return;
+  const live = await residentClient.connect(dataDirectory);
+  if (live) { residentSession = live; return; }
+  serviceFailures = serviceFailures.filter(time => Date.now() - time < 60000);
+  if (serviceFailures.length >= 3) { tray?.setToolTip('AntiCyberVirus · serviço indisponível; nova tentativa em breve'); return; }
+  recoveringService = true; refreshTray();
+  try {
+    const previous = residentSession?.url;
+    const url = await startService();
+    if (mainWindow && previous !== url) { trustedOrigin = new URL(url).origin; await mainWindow.loadURL(url); }
+    tray?.setToolTip('AntiCyberVirus · serviço recuperado');
+  } catch (error) { serviceFailures.push(Date.now()); tray?.setToolTip('AntiCyberVirus · serviço indisponível'); }
+  finally { recoveringService = false; refreshTray(); }
+}
+
 function handleLocal(channel, handler) {
   ipcMain.handle(channel, (event, ...args) => {
     if (!mainWindow || event.sender !== mainWindow.webContents || !event.senderFrame || new URL(event.senderFrame.url).origin !== trustedOrigin) throw new Error('Origem da solicitação inválida.');
@@ -66,7 +129,13 @@ function servicePath() {
     : path.join(__dirname, '..', 'dist', 'AntiCyberVirusService.exe');
 }
 
-function startService() {
+async function startService() {
+  if (!attachedLifetime) {
+    const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
+    if (clamavRoot) { env.ANTICYBERVIRUS_CLAMAV_ROOT = clamavRoot; env.ANTICYBERVIRUS_CLAMAV_DB = path.join(app.getPath('userData'), 'ClamAV', 'database'); }
+    residentSession = await residentClient.start({ directory: dataDirectory, executable: app.isPackaged ? servicePath() : (process.env.npm_node_execpath || 'node.exe'), args: app.isPackaged ? [] : [path.join(__dirname, '..', 'server.mjs')], env });
+    return residentSession.url;
+  }
   return new Promise((resolve, reject) => {
     const exe = servicePath();
     const env = { ...process.env };
@@ -129,7 +198,8 @@ function createWindow(url) {
   mainWindow.webContents.on('will-navigate', (event, target) => {
     if (new URL(target).origin !== new URL(url).origin) event.preventDefault();
   });
-  mainWindow.once('ready-to-show', () => mainWindow.show());
+  mainWindow.once('ready-to-show', () => { if (!process.argv.includes('--background')) mainWindow.show(); });
+  mainWindow.on('close', event => { if (!attachedLifetime && !quitting) { event.preventDefault(); mainWindow.hide(); } });
   mainWindow.on('closed', () => { mainWindow = null; });
   mainWindow.loadURL(url).catch(error => {
     dialog.showErrorBox('AntiCyberVirus', `A janela não conseguiu carregar a interface local: ${error.message}`);
@@ -195,26 +265,28 @@ handleLocal('show-item', async (_event, file) => {
 
 const ownsInstance = app.requestSingleInstanceLock();
 if (!ownsInstance) app.quit();
-app.on('second-instance', () => { if (mainWindow) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.show(); mainWindow.focus(); } });
+app.on('second-instance', showMainWindow);
 app.whenReady().then(async () => {
   if (!ownsInstance) return;
   try {
     clamavRoot = ensureClamAV();
     createWindow(await startService());
+    if (!attachedLifetime) { createTray(); watchdog = setInterval(() => { void watchService(); }, 10000); watchdog.unref(); }
   } catch (error) {
     dialog.showErrorBox('AntiCyberVirus', error.message);
     app.quit();
   }
 });
 
-app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0 && service?.pid) {
-    dialog.showErrorBox('AntiCyberVirus', 'O serviço local foi encerrado. Feche e abra o AntiCyberVirus novamente.');
-  }
-});
-
+app.on('activate', showMainWindow);
 app.on('before-quit', () => {
-  if (service && !service.killed) service.kill();
+  quitting = true; clearInterval(watchdog);
+  if (attachedLifetime && service && !service.killed) service.kill();
 });
-
-app.on('window-all-closed', () => app.quit());
+app.on('window-all-closed', () => { if (attachedLifetime) app.quit(); });
+handleLocal('background-settings', async () => ({ resident: !attachedLifetime, startup: !attachedLifetime && loginSettings().openAtLogin, servicePid: residentSession?.pid || service?.pid || null }));
+handleLocal('set-startup', async (_event, enabled) => {
+  if (typeof enabled !== 'boolean' || attachedLifetime) throw new Error('Preferência de inicialização indisponível neste ambiente.');
+  app.setLoginItemSettings({ ...loginOptions(), openAtLogin: enabled }); refreshTray();
+  return { startup: loginSettings().openAtLogin };
+});
