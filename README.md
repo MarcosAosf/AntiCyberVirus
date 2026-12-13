@@ -1,51 +1,124 @@
 # AntiCyberVirus
 
-Aplicativo desktop experimental para análise local de arquivos e limpeza revisável no Windows. Interface em português, motor estático próprio inicial e suporte opcional ao Microsoft Defender e ao ClamAV.
+Aplicativo desktop experimental para Windows com análise local de arquivos, limpeza revisável e um painel de acompanhamento em português. **Versão atual: 0.8.0.**
 
-![Prévia visual do dashboard do AntiCyberVirus](assets/dashboard.svg)
+> Complementa a proteção do Windows. Não substitui o Microsoft Defender nem oferece proteção própria em tempo real.
 
-> A imagem é uma prévia vetorial da interface, não uma captura de tela. O aplicativo está em desenvolvimento e não substitui o Microsoft Defender nem outro produto de segurança.
+![Painel unificado do AntiCyberVirus 0.8.0](assets/dashboard-0.8.0.png)
 
-## Recursos
+*Captura real da interface em ambiente de teste, com arquivos descartáveis e resultados ilustrativos. Não representa uma avaliação de eficácia antivírus.*
 
-- Análise sob demanda de um arquivo, pasta ou discos internos fixos.
-- Perfil de análise rápida em Downloads, Área de Trabalho, TEMP e pastas de inicialização, limitado a executáveis, scripts, instaladores, documentos com macro e arquivos compactados. A varredura completa de discos continua disponível separadamente.
-- Motor próprio com até três leituras de arquivo simultâneas. Defender e ClamAV são optativos por análise, pois percorrem o alvo novamente.
-- Indicador circular de progresso: percentual exato após a contagem de arquivos; etapas de descoberta e motores externos mostram estado animado quando não há percentual disponível.
-- Motor local com SHA-256, assinatura de teste EICAR e regras heurísticas estáticas. Indicadores fracos, como entropia alta e marcador de empacotador, são apenas informativos; textos de PowerShell são avaliados como suspeitos somente em tipos de script. Os arquivos não são executados nem enviados para serviços externos.
-- Integração opcional com Microsoft Defender e ClamAV; o estado do Defender pertence ao Windows.
-- Revisão de arquivos modificados há pelo menos 180 dias, somente quando a data pertence ao ano corrente; datas antigas inválidas como 1979 são ignoradas. Pastas vazias seguem o mesmo critério.
-- Botão de otimização de temporários: analisa a pasta TEMP do usuário, filtra itens com pelo menos 7 dias e pede confirmação antes de enviá-los à Lixeira, com progresso na interface.
-- A limpeza exige seleção e confirmação; os itens são enviados à Lixeira do Windows e validados novamente antes da ação.
-- Quarentena local revisável para detecções, com confirmação e verificação de hash.
+## Novidades da versão 0.8.0
 
-## Executar do código-fonte
+- **Painel unificado:** atividade, progresso circular, mapa de espaço e histórico em gráficos clicáveis. Listas, relatórios e ajustes abrem em um único painel de detalhes.
+- **Limpeza acompanhada:** porcentagem de arquivos processados, envios confirmados à Lixeira, falhas, pendências, duração e estimativa restante. Parada entre lotes, sem interromper uma transferência já entregue ao Windows.
+- **Histórico por operação:** até 60 operações preservadas, com totais agrupados, resultados individuais e exportação em JSON. Recarregar a interface reconecta o acompanhamento.
+- **Recuperação após interrupção:** a próxima abertura identifica operações interrompidas e itens sem confirmação. Nenhuma exclusão é repetida automaticamente.
+- **Mapa de espaço interativo:** categorias, pastas maiores, arquivos grandes e sugestões de semelhança por nome/tamanho. A interface informa quando o mapa é anterior à última limpeza.
+- **Revisão por período:** arquivos sem alteração há 3, 6 ou 12 meses; temporários com pelo menos 7, 14 ou 30 dias. Opção “Manter” para retirar itens das sugestões.
+- **Programas instalados:** inventário tradicional e da Store, tamanho estimado quando disponível e revisão da desinstalação nas configurações do Windows. Uso desconhecido é indicado explicitamente.
+- **Reaproveitamento estático:** o SHA-256 do arquivo inteiro é conferido antes de reutilizar uma análise. O cache considera a extensão, a versão do motor e o banco de assinaturas.
+- **Quarentena reforçada:** conferência de SHA-256, permissões restritas no Windows, metadados autenticados e restauração sem sobrescrita.
+- **Interface adaptável:** diálogos internos, listas roláveis, seleção separada de arquivos/pastas e janela ajustada à área útil do monitor.
+- **Distribuição e testes:** instalador por usuário, testes de interface e API, workflow Windows e atualização da dependência `tar`.
 
-Requisitos: Windows x64, Node.js 26.9 ou mais recente e conexão com a internet para baixar dependências e inicializar as definições do ClamAV.
+O histórico das mudanças está em [CHANGELOG.md](CHANGELOG.md).
+
+## Executar no Windows
+
+Requisitos: Windows x64 e Node.js **26.9 ou mais recente**. A instalação das dependências precisa de conexão com a internet.
 
 ```powershell
 npm ci
 npm run desktop
 ```
 
-Para gerar o executável portátil:
+Também é possível abrir pelo arquivo `start-desktop.cmd` após instalar as dependências. No desenvolvimento, o Electron inicia o servidor com o Node instalado; não é necessário compilar o serviço antes de abrir.
 
-```powershell
-npm run build:desktop
-```
+| Comando | Função |
+| --- | --- |
+| `npm run desktop` | Abrir o aplicativo desktop |
+| `npm start` | Iniciar somente o servidor local; a URL é exibida no terminal |
+| `npm run scan -- "C:\caminho\arquivo" --json` | Analisar um arquivo ou pasta pela CLI |
+| `npm test` | Executar os testes automatizados |
+| `npm run build:exe` | Compilar o serviço local |
+| `npm run build:desktop` | Gerar o aplicativo portátil para Windows x64 |
+| `npm run build:installer` | Gerar o instalador por usuário para Windows x64 |
 
-O executável será criado em `dist-desktop/AntiCyberVirus-0.7.3-x64.exe`. Ele é portátil, mas pode acionar avisos do Windows porque ainda não tem assinatura de código de um publicador reconhecido.
+Artefatos gerados localmente:
 
-Se o arquivo do ClamAV ainda não estiver em `vendor/`, o script de pré-compilação baixa o pacote portátil oficial ClamAV 1.5.5 para Windows x64 do [Cisco Talos](https://github.com/Cisco-Talos/clamav/releases/tag/clamav-1.5.5) e valida seu SHA-256 antes de incluí-lo. O pacote tem cerca de 215 MB. Na primeira análise pelo ClamAV, o FreshClam baixa as definições oficiais. `vendor/`, `dist/` e `dist-desktop/` são ignorados pelo Git; nenhum binário compilado ou pacote de terceiros é armazenado no histórico do código.
+- Serviço: `dist/AntiCyberVirusService.exe`.
+- Portátil: `dist-desktop/AntiCyberVirus-0.8.0-x64.exe`.
+- Instalador: `dist-desktop/AntiCyberVirus-Setup-0.8.0-x64.exe`.
 
-## Limites e segurança
+Os executáveis locais ainda estão **sem assinatura digital de publicador**. A assinatura depende da configuração de um certificado de publicação. O build não publica nem instala o aplicativo automaticamente. Instaladores e pacotes de terceiros não são armazenados no histórico Git.
 
-Este projeto é um protótipo de análise sob demanda. A assinatura fornecida serve para teste EICAR; o conjunto de regras próprias não é uma base abrangente de malware. Heurísticas podem gerar falsos positivos. `no_detection` significa somente que as fontes selecionadas não relataram uma detecção conhecida.
+## Análise de arquivos
 
-O AntiCyberVirus não instala driver de kernel nem oferece proteção própria em tempo real. A quarentena é básica e não possui isolamento reforçado por ACL. As ações de Registro, serviços, hibernação, boot, Prefetch, logs e Lixeira do `otimização.bat` não são executadas pelo botão de limpeza: podem alterar preferências do Windows, exigir elevação ou apagar dados sem recuperação. O app faz apenas a limpeza revisável de arquivos e temporários descrita acima.
+O motor próprio calcula SHA-256 e usa um banco inicial de teste EICAR e heurísticas estáticas. A inspeção heurística cobre os primeiros 16 MiB; o hash cobre o arquivo inteiro. A descoberta tem limite de 100.000 arquivos e até três leituras concorrentes.
 
-A pesquisa de arquitetura está em [ANALYSIS.md](ANALYSIS.md) e [ENGINEERING-PLAN.md](ENGINEERING-PLAN.md). Exportações brutas de REA/Ghidra e evidências de binários de terceiros não são distribuídas neste repositório. A análise documentada é parcial e não contém o mecanismo de classificação ou as assinaturas proprietárias do Malwarebytes.
+A análise rápida prioriza Downloads, Área de Trabalho, TEMP e pastas de inicialização, considerando executáveis, scripts, instaladores, documentos com macro e arquivos compactados. Também é possível escolher um arquivo/pasta ou solicitar a análise dos discos internos fixos.
+
+Microsoft Defender e ClamAV são verificações adicionais e opcionais. Cada motor externo percorre o alvo novamente. O reaproveitamento estático não elimina a leitura para hashing nem substitui esses motores. Pode ser desativado em “Opções de análise”.
+
+O empacotamento baixa o ClamAV oficial 1.5.5 para Windows x64 do [Cisco Talos](https://github.com/Cisco-Talos/clamav/releases/tag/clamav-1.5.5), caso ele ainda não esteja em `vendor/`, e verifica o SHA-256 esperado. O pacote tem aproximadamente 215 MB. Na primeira análise selecionada com ClamAV, o FreshClam baixa as definições oficiais.
+
+## Limpeza, espaço e programas
+
+A limpeza considera a pasta TEMP do usuário e pastas pessoais reconhecidas pelo Windows, incluindo localizações redirecionadas quando suportadas. Links e pastas de dependências, como `node_modules`, são ignorados conforme as regras da análise. Datas futuras ou anteriores a 1980 não entram na seleção por idade. A otimização não remove pastas recursivamente.
+
+Os arquivos ficam desmarcados: a limpeza exige seleção e confirmação. O serviço compartilha uma instância do PowerShell entre até dez arquivos e revalida cada item antes de enviá-lo à Lixeira. Resultados sem confirmação exigem conferir a Lixeira e fazer uma nova análise antes de repetir a ação.
+
+Limitações que a interface diferencia:
+
+- **Sem alteração não significa sem uso.** A data de modificação não comprova quando um arquivo foi aberto pela última vez.
+- O inventário não reconstrói retroativamente o histórico de programas. A observação opcional começa quando ativada, é local e fica desligada por padrão.
+- A observação coleta amostras a cada minuto enquanto o aplicativo está aberto. Inclui processos em segundo plano, tem lacunas e não comprova desuso. Guarda até 1.000 identificadores de programas; registros com mais de 12 meses expiram nas próximas coletas.
+- Tamanhos declarados por instaladores são estimados; programas portáteis não registrados podem não aparecer.
+- O mapa mostra o tamanho lógico dos arquivos examinados, não o uso físico total do disco. A análise pode ser parcial, e arquivos de nuvem podem ocupar menos espaço local.
+- Nomes e tamanhos iguais são apenas indícios de duplicação; o conteúdo não foi comparado nessa sugestão.
+- Enviar à Lixeira pode não liberar espaço até esvaziá-la. Remover itens de pastas sincronizadas pode propagar a remoção para a nuvem.
+
+A desinstalação e os ajustes de energia, gráficos, capturas, inicialização e mouse são revisados nas páginas oficiais do Windows. O aplicativo não executa comandos de desinstaladores obtidos do Registro nem aplica automaticamente o conjunto de mudanças do BAT analisado.
+
+## Histórico, privacidade e recuperação
+
+Os dados ficam no perfil local do usuário:
+
+| Local em `%LOCALAPPDATA%/AntiCyberVirus/` | Conteúdo |
+| --- | --- |
+| `operations/` | Últimas 60 operações e seus resultados |
+| `optimization.json` | Exceções, observação opcional e resumos de limpezas |
+| `static-cache.json` | Análises estáticas reutilizáveis |
+| `Quarantine/` | Amostras isoladas, metadados e chave de integridade |
+| `Desktop/` | Perfil da interface desktop |
+
+O serviço grava a intenção antes de mover cada lote e salva os resultados confirmados. Recarregar a interface recupera o acompanhamento de uma operação ativa. Se o serviço for encerrado, o registro é marcado como interrompido na próxima abertura, preservando os itens sem confirmação. Um relatório antigo não autoriza nova exclusão após reiniciar o serviço: é necessária uma nova análise.
+
+O AntiCyberVirus não executa os arquivos examinados nem envia seu conteúdo para serviços externos. A API local usa loopback, token temporário e validação de origem. A interface utiliza isolamento de contexto, sandbox e permissões limitadas de comunicação com o Electron.
+
+## Quarentena e limites de segurança
+
+A quarentena confere SHA-256 e restringe permissões à conta atual e ao SYSTEM no Windows. Os metadados usam HMAC com chave protegida por DPAPI. A restauração não sobrescreve um destino existente; itens legados exigem escolher explicitamente onde restaurar.
+
+O conteúdo das amostras **não é criptografado**. A proteção usa permissões, nome opaco e integridade, sem driver de isolamento. Não há proteção contra código malicioso executando na mesma conta ou com privilégios de administrador. A chave DPAPI pertence à conta Windows que criou os registros.
+
+Este projeto continua sendo um protótipo de análise sob demanda. O banco de exemplo não é uma base abrangente de malware; heurísticas podem gerar falsos positivos. `no_detection` significa que as fontes selecionadas não relataram uma detecção conhecida, sem comprovar segurança. O aplicativo não oferece proteção própria em tempo real nem instala driver de kernel.
+
+Na auditoria local de 13/12/2026, a atualização de `tar` para a série 8 removeu o alerta de severidade alta observado. Ainda foram sinalizados 11 pacotes com alertas moderados na cadeia de desenvolvimento/empacotamento, que precisam de revisão adicional.
+
+## Validação e documentação
+
+A versão 0.8.0 passou em **18 testes locais**, cobrindo API, interface adaptável, recarga durante limpeza, relatório agrupado, exportação, recuperação após interrupção, cache por conteúdo e integridade da quarentena. Os testes Windows usam diretórios isolados e arquivos descartáveis criados pelo próprio teste. Também foi verificado o painel e o histórico no serviço compilado.
+
+O [workflow Windows](https://github.com/MarcosAosf/AntiCyberVirus/actions/workflows/test.yml) executa os testes e compila o serviço em pushes e pull requests. Isso não equivale a um teste de eficácia contra malware.
+
+- [Plano e evolução da otimização](PLANO-OTIMIZACAO.md).
+- [Avaliação do BAT fornecido](ANALISE-OTIMIZACAO-BAT.md).
+- [Plano de engenharia](ENGINEERING-PLAN.md).
+- [Revisão inicial da versão 0.7.3](REVISAO-LOCAL.md).
+- [Pesquisa defensiva histórica](ANALYSIS.md).
 
 ## Licença
 
-O código original deste projeto está sob [MIT](LICENSE). O ClamAV é um projeto separado, distribuído sob sua própria licença GPL-2.0; consulte os avisos incluídos no pacote oficial.
+O código original está sob [MIT](LICENSE). ClamAV é um projeto separado sob GPL-2.0; consulte os avisos incluídos no pacote oficial. Código, assinaturas e drivers proprietários de terceiros não são incorporados ao motor próprio deste projeto.

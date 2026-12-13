@@ -1,4 +1,12 @@
-# Plano técnico do AntiCyberVirus 0.7.3
+# Plano técnico do AntiCyberVirus
+
+## Estado atual — 0.8.0
+
+O painel unificado, histórico persistente de 60 operações, recuperação após interrupção, exportação JSON, mapa de espaço e cache estático após conferência de SHA-256 estão implementados. A quarentena recebeu permissões restritas e metadados autenticados; o instalador Windows é gerado localmente, ainda sem assinatura digital de publicador.
+
+Permanecem como limites a cobertura experimental do motor, a ausência de proteção própria em tempo real, os alertas moderados da cadeia de desenvolvimento e a necessidade de um certificado de publicação. O conteúdo das amostras em quarentena não é criptografado, e a proteção não cobre código malicioso na mesma conta ou com privilégios administrativos. Consulte [README.md](README.md) e [CHANGELOG.md](CHANGELOG.md) para o comportamento atual.
+
+## Plano original — versão 0.7.3
 
 Este plano converte observações estruturais da pesquisa em arquitetura própria. Não reutiliza código, assinaturas, nomes internos ou regras proprietárias do Malwarebytes. A análise atual do produto é estática e parcial; a implementação abaixo é uma proposta do AntiCyberVirus.
 

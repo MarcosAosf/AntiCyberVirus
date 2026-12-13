@@ -25,6 +25,7 @@ await build({
 const assets = Object.fromEntries([
   ['index.html', path.join(root, 'public', 'index.html')],
   ['app.js', path.join(root, 'public', 'app.js')],
+  ['dashboard.js', path.join(root, 'public', 'dashboard.js')],
   ['style.css', path.join(root, 'public', 'style.css')],
   ['signatures.json', path.join(root, 'signatures.json')],
 ]);

@@ -26,8 +26,8 @@ function printHuman(report) {
   for (const file of report.files) {
     console.log(`\n${file.path}`);
     console.log(`  SHA-256: ${file.sha256} (${file.bytes} bytes)`);
-    console.log(`  Motor próprio: ${file.own_engine.verdict} · cobertura ${file.own_engine.coverage}`);
-    for (const finding of file.own_engine.findings) console.log(`  [${finding.severity}] ${finding.title} (${finding.rule_id})`);
+    console.log(`  Motor próprio: ${file.own_engine.verdict} · cobertura ${file.own_engine.engine?.coverage}`);
+    for (const finding of (file.own_engine.findings ?? [])) console.log(`  [${finding.severity}] ${finding.title} (${finding.rule_id})`);
   }
   if (report.defender) console.log(`\nMicrosoft Defender: ${report.defender.status}`);
   if (report.clamav) console.log(`ClamAV: ${report.clamav.status}`);

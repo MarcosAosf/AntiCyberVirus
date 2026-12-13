@@ -1,10 +1,12 @@
+import { OperationStore } from './operations.mjs';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { getAsset, isSea } from 'node:sea';
-import { listQuarantined, quarantineFinding, restoreQuarantined, scanCleanupCandidates, scanTarget, status, trashCleanupCandidate, VERSION } from './scanner.mjs';
+import { listQuarantined, quarantineFinding, restoreQuarantined, scanCleanupCandidates, scanTarget, status, VERSION } from './scanner.mjs';
+import { itemKey, optimizationPreferences, updateOptimizationPreferences, scanInstalledPrograms, sampleProgramUsage, trashCleanupCandidates } from './optimization.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const webRoot = path.join(root, 'public');
@@ -13,10 +15,16 @@ const allowedFiles = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
+  ['/dashboard.js', ['dashboard.js', 'text/javascript; charset=utf-8']],
 ]);
 const activeScans = new Map();
 const scanJobs = new Map();
 const cleanupReports = new Map();
+const cleanupJobs = new Map();
+let cleanupBusy = false;
+const operations = new OperationStore();
+const operationsReady = operations.initialize();
+const cleanupRuns = new Map();
 
 function send(res, status, body, contentType = 'application/json; charset=utf-8') {
   res.writeHead(status, {
@@ -43,7 +51,7 @@ async function readJson(req) {
   let text = '';
   for await (const chunk of req) {
     text += chunk;
-    if (text.length > 32768) throw new Error('Corpo da requisição muito grande.');
+    if (text.length > 262144) throw new Error('Corpo da requisição muito grande.');
   }
   return JSON.parse(text || '{}');
 }
@@ -52,8 +60,32 @@ async function assetText(name, filename) {
   return isSea() ? getAsset(name, 'utf8') : readFile(path.join(webRoot, filename), 'utf8');
 }
 
-const server = createServer(async (req, res) => {
-  const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
+async function runCleanup(id, selected, report, control) {
+  const moved = [], failed = [];
+  const progress = () => ({ total: selected.length, processed: moved.length + failed.length, moved: moved.length, failed: failed.length, bytes: moved.reduce((sum, item) => sum + (item.bytes || 0), 0) });
+  try {
+    for (let index = 0; index < selected.length && !control.cancelled; index += 10) {
+      const batch = selected.slice(index, index + 10);
+      // Write intent before asking Windows to move data, then commit its confirmed result.
+      await operations.update(id, { inFlight: batch.map(item => ({ id: item.id, path: item.path })) });
+      const result = await trashCleanupCandidates(batch);
+      moved.push(...result.moved); failed.push(...result.failed);
+      const processed = new Set([...result.moved, ...result.failed.filter(item => item.uncertain)].map(item => item.id));
+      report.candidates = report.candidates.filter(item => !processed.has(item.id));
+      await operations.update(id, { inFlight: [], outcome: { moved, failed }, progress: progress() });
+    }
+    const status = control.cancelled && moved.length + failed.length < selected.length ? 'cancelled' : 'completed';
+    await operations.update(id, { status, outcome: { moved, failed }, progress: progress() });
+    await updateOptimizationPreferences({ history: { id, at: new Date().toISOString(), moved: moved.length, bytes: progress().bytes, failed: failed.length } }).catch(() => {});
+  } catch (error) {
+    await operations.update(id, { status: 'failed', error: error.message, outcome: { moved, failed }, progress: progress() }).catch(() => { const record = operations.records.get(id); record.status = 'failed'; record.error = 'Não foi possível salvar o resultado. Confira a Lixeira antes de tentar novamente.'; });
+  } finally { cleanupRuns.delete(id); cleanupBusy = false; }
+}
+
+async function handleRequest(req, res) {
+  let url;
+  try { url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`); }
+  catch { return send(res, 400, JSON.stringify({ error: 'URL inválida.' })); }
   if (!authorized(req, url)) return send(res, 403, JSON.stringify({ error: 'Acesso local não autorizado.' }));
 
   if (req.method === 'GET' && allowedFiles.has(url.pathname)) {
@@ -62,10 +94,52 @@ const server = createServer(async (req, res) => {
       let body = await assetText(file, file);
       if (file === 'index.html') {
         body = body.replace('href="/style.css"', `href="/style.css?token=${token}"`)
-          .replace('src="/app.js"', `src="/app.js?token=${token}"`);
+          .replace('src="/app.js"', `src="/app.js?token=${token}"`)
+          .replace('src="/dashboard.js"', `src="/dashboard.js?token=${token}"`);
       }
       return send(res, 200, body, type);
     } catch { return send(res, 404, 'Não encontrado.'); }
+  }
+  if (req.method === 'GET' && url.pathname === '/api/dashboard') {
+    const records = [...operations.records.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+    const review = records.find(record => record.result?.space);
+    const scan = records.find(record => record.kind === 'scan' && record.result);
+    return send(res, 200, JSON.stringify({ operations: operations.list(), space: review?.result?.space ? { ...review.result.space, examinedAt: review.result.createdAt, outdated: records.some(record => record.kind === 'cleanup' && record.startedAt > review.startedAt && (record.outcome?.moved?.length || 0) > 0) } : null, lastReviewId: review?.id || null, lastScan: scan?.result ? { files: scan.result.files_scanned, cacheHits: scan.result.static_cache?.hits || 0, result: scan.result.result } : null, warning: operations.warning }));
+  }
+  if (req.method === 'GET' && url.pathname === '/api/operations') {
+    return send(res, 200, JSON.stringify({ operations: operations.list(), warning: operations.warning }));
+  }
+  if (req.method === 'GET' && ['/api/operations/item', '/api/operations/export'].includes(url.pathname)) {
+    const operation = operations.get(url.searchParams.get('id'));
+    if (!operation) return send(res, 404, JSON.stringify({ error: 'Operação não encontrada.' }));
+    if (url.pathname.endsWith('/export')) res.setHeader('content-disposition', 'attachment; filename="AntiCyberVirus-' + operation.id + '.json"');
+    return send(res, 200, JSON.stringify(operation));
+  }
+  if (req.method === 'POST' && url.pathname === '/api/operations/cancel') {
+    const body = await readJson(req);
+    const run = cleanupRuns.get(body.id);
+    const job = scanJobs.get(body.id) || cleanupJobs.get(body.id);
+    if (run) run.cancelled = true;
+    else if (job?.status === 'running') job.controller.abort();
+    else return send(res, 409, JSON.stringify({ error: 'Esta operação já foi encerrada.' }));
+    return send(res, 202, JSON.stringify({ status: 'cancelling' }));
+  }
+  if (req.method === 'POST' && url.pathname === '/api/cleanup/start') {
+    const body = await readJson(req);
+    if (body.confirmed !== true || typeof body.scanId !== 'string' || !Array.isArray(body.ids) || !body.ids.length || body.ids.length > 3000 || body.ids.some(id => typeof id !== 'string')) return send(res, 400, JSON.stringify({ error: 'Seleção inválida. Confirme a limpeza.' }));
+    const report = cleanupReports.get(body.scanId);
+    if (!report) return send(res, 409, JSON.stringify({ error: 'Faça uma nova análise antes de limpar. O histórico preservado não autoriza uma nova exclusão.' }));
+    if (cleanupBusy) return send(res, 409, JSON.stringify({ error: 'Uma limpeza já está em andamento.' }));
+    const byId = new Map(report.candidates.map(item => [item.id, item]));
+    const selected = [...new Set(body.ids)].map(id => byId.get(id));
+    if (selected.some(item => !item)) return send(res, 400, JSON.stringify({ error: 'Há itens fora desta análise.' }));
+    cleanupBusy = true;
+    let operation;
+    try { operation = await operations.create('cleanup', { title: 'Limpeza revisada', sourceId: body.scanId, progress: { total: selected.length, processed: 0, moved: 0, failed: 0, bytes: 0 } }); }
+    catch (error) { cleanupBusy = false; throw error; }
+    const control = { cancelled: false }; cleanupRuns.set(operation.id, control);
+    void runCleanup(operation.id, selected, report, control);
+    return send(res, 202, JSON.stringify({ id: operation.id, status: 'running' }));
   }
   if (req.method === 'GET' && url.pathname === '/api/status') {
     return send(res, 200, JSON.stringify(await status()));
@@ -74,32 +148,97 @@ const server = createServer(async (req, res) => {
     if (!['application/json', 'application/json; charset=utf-8'].includes(req.headers['content-type'] ?? '')) return send(res, 415, JSON.stringify({ error: 'Use application/json.' }));
     try {
       const body = await readJson(req);
-      const report = await scanCleanupCandidates({ scope: body.scope === 'temporary' ? 'temporary' : 'all' });
-      const id = randomBytes(12).toString('hex');
-      cleanupReports.set(id, report);
-      setTimeout(() => cleanupReports.delete(id), 15 * 60 * 1000).unref?.();
-      return send(res, 200, JSON.stringify({ id, ...report }));
-    } catch (error) { return send(res, 500, JSON.stringify({ error: error.message })); }
+      if (!['all', 'temporary', 'files', 'programs'].includes(body.scope) || ![3, 6, 12].includes(body.months ?? 3) || ![7, 14, 30].includes(body.tempDays ?? 7)) return send(res, 400, JSON.stringify({ error: 'Critérios de otimização inválidos.' }));
+      if ([...cleanupJobs.values()].some(job => job.status === 'running')) return send(res, 409, JSON.stringify({ error: 'Já existe uma análise de otimização em andamento.' }));
+      const operation = await operations.create('review', { title: body.scope === 'programs' ? 'Revisão de programas' : 'Análise de espaço e limpeza', criteria: { scope: body.scope, months: body.months ?? 3, tempDays: body.tempDays ?? 7 } });
+      const id = operation.id;
+      const job = { id, status: 'running', progress: {}, result: null, controller: new AbortController() };
+      cleanupJobs.set(id, job);
+      (async () => {
+        try {
+          const preferences = await optimizationPreferences();
+          if (body.directory !== undefined && (typeof body.directory !== 'string' || body.directory.length > 4096)) throw new Error('Pasta inválida.');
+          const options = { directory: body.directory, months: body.months ?? 3, tempDays: body.tempDays ?? 7, signal: job.controller.signal, onProgress: p => { job.progress = { ...job.progress, ...p }; operations.checkpoint(id, job.progress); } };
+          const report = body.scope === 'programs' ? { candidates: [], programs: await scanInstalledPrograms(options) } : await scanCleanupCandidates({ ...options, scope: body.scope });
+          if (body.scope === 'all') {
+            try { report.programs = await scanInstalledPrograms(options); }
+            catch (error) { if (job.controller.signal.aborted) throw error; report.programWarning = 'Inventário de programas indisponível; os arquivos foram analisados.'; }
+          }
+          job.controller.signal.throwIfAborted();
+          report.candidates = report.candidates.map(item => ({ ...item, key: itemKey(item) })).filter(item => !preferences.ignored.includes(item.key));
+          if (report.programs) report.programs.items = report.programs.items.map(item => ({ ...item, key: itemKey(item) })).filter(item => !preferences.ignored.includes(item.key));
+          cleanupReports.set(id, report);
+          job.status = 'completed'; job.result = { id, ...report };
+          await operations.update(id, { status: 'completed', progress: job.progress, result: job.result });
+        } catch (error) { job.status = job.controller.signal.aborted ? 'cancelled' : 'failed'; job.error = error.message; await operations.update(id, { status: job.status, error: job.error, progress: job.progress }).catch(() => {}); }
+        finally {
+          job.lastActivityAt = Date.now();
+          const expire = () => {
+            const remaining = 30 * 60 * 1000 - (Date.now() - job.lastActivityAt);
+            if (cleanupBusy || remaining > 0) return setTimeout(expire, Math.max(1000, remaining)).unref?.();
+            cleanupReports.delete(id); cleanupJobs.delete(id);
+          };
+          setTimeout(expire, 30 * 60 * 1000).unref?.();
+        }
+      })();
+      return send(res, 202, JSON.stringify({ id, status: 'running' }));
+    } catch (error) { return send(res, 400, JSON.stringify({ error: error.message })); }
+  }
+  if (req.method === 'GET' && url.pathname === '/api/cleanup/status') {
+    const job = cleanupJobs.get(url.searchParams.get('id'));
+    return job ? send(res, 200, JSON.stringify({ id: job.id, status: job.status, progress: job.progress, result: job.result ? { ...job.result, candidates: cleanupReports.get(job.id)?.candidates || [] } : null, error: job.error })) : send(res, 404, JSON.stringify({ error: 'Análise expirada.' }));
+  }
+  if (req.method === 'POST' && url.pathname === '/api/cleanup/cancel') {
+    const body = await readJson(req).catch(() => null);
+    const job = cleanupJobs.get(body?.id);
+    if (!job || job.status !== 'running') return send(res, 404, JSON.stringify({ error: 'Análise ativa não encontrada.' }));
+    job.controller.abort();
+    return send(res, 202, JSON.stringify({ status: 'cancelling' }));
+  }
+  if (req.method === 'GET' && url.pathname === '/api/optimization/preferences') {
+    try { return send(res, 200, JSON.stringify(await optimizationPreferences())); }
+    catch (error) { return send(res, 500, JSON.stringify({ error: error.message })); }
+  }
+  if (req.method === 'POST' && url.pathname === '/api/optimization/preferences') {
+    const body = await readJson(req).catch(() => null);
+    if (!body || (body.reset !== true && body.clearObservation !== true && typeof body.observe !== 'boolean' && !/^[a-f0-9]{64}$/.test(body.ignore ?? ''))) return send(res, 400, JSON.stringify({ error: 'Preferência inválida.' }));
+    try {
+      const preferences = await updateOptimizationPreferences({ ignore: body.ignore, reset: body.reset === true, observe: body.observe, clearObservation: body.clearObservation === true });
+      if (body.observe === true) void sampleProgramUsage();
+      return send(res, 200, JSON.stringify(preferences));
+    }
+    catch (error) { return send(res, 500, JSON.stringify({ error: error.message })); }
   }
   if (req.method === 'POST' && url.pathname === '/api/cleanup/trash') {
     if (!['application/json', 'application/json; charset=utf-8'].includes(req.headers['content-type'] ?? '')) return send(res, 415, JSON.stringify({ error: 'Use application/json.' }));
     const body = await readJson(req).catch(() => null);
-    if (!body?.confirmed || typeof body.scanId !== 'string' || !Array.isArray(body.ids) || !body.ids.length || body.ids.length > 100 || body.ids.some(id => typeof id !== 'string')) {
+    if (body?.confirmed !== true || typeof body.scanId !== 'string' || !Array.isArray(body.ids) || !body.ids.length || body.ids.length > 100 || body.ids.some(id => typeof id !== 'string')) {
       return send(res, 400, JSON.stringify({ error: 'Confirme a ação e selecione de 1 a 100 itens válidos.' }));
     }
     const report = cleanupReports.get(body.scanId);
     if (!report) return send(res, 404, JSON.stringify({ error: 'A análise expirou. Faça uma nova análise.' }));
+    if (cleanupBusy) return send(res, 409, JSON.stringify({ error: 'Uma limpeza está em andamento. Aguarde.' }));
+    cleanupBusy = true;
+    const cleanupJob = cleanupJobs.get(body.scanId);
+    if (cleanupJob) cleanupJob.lastActivityAt = Date.now();
     const moved = [];
     const failed = [];
+    try {
+    const candidates = [];
     for (const id of [...new Set(body.ids)]) {
       const candidate = report.candidates.find(item => item.id === id);
-      if (!candidate) { failed.push({ id, error: 'Item não pertence a esta análise.' }); continue; }
-      try {
-        moved.push(await trashCleanupCandidate(candidate));
-        report.candidates = report.candidates.filter(item => item.id !== id);
-      } catch (error) { failed.push({ id, path: candidate.path, error: error.message }); }
+      if (!candidate) failed.push({ id, error: 'Item não pertence a esta análise.' });
+      else candidates.push(candidate);
     }
-    return send(res, 200, JSON.stringify({ moved, failed }));
+    const batch = await trashCleanupCandidates(candidates);
+    moved.push(...batch.moved); failed.push(...batch.failed);
+    const processed = new Set([...batch.moved, ...batch.failed.filter(item => item.uncertain)].map(item => item.id));
+    report.candidates = report.candidates.filter(item => !processed.has(item.id));
+    let historyError = null;
+    try { await updateOptimizationPreferences({ history: { at: new Date().toISOString(), moved: moved.length, bytes: moved.reduce((n, item) => n + item.bytes, 0), failed: failed.length } }); }
+    catch { historyError = 'Os itens foram processados, mas não foi possível salvar o histórico.'; }
+    return send(res, 200, JSON.stringify({ moved, failed, historyError }));
+    } finally { cleanupBusy = false; if (cleanupJob) cleanupJob.lastActivityAt = Date.now(); }
   }
   if (req.method === 'GET' && url.pathname === '/api/quarantine') {
     try { return send(res, 200, JSON.stringify({ items: await listQuarantined() })); }
@@ -109,7 +248,7 @@ const server = createServer(async (req, res) => {
     const body = await readJson(req).catch(() => null);
     if (!body) return send(res, 400, JSON.stringify({ error: 'Solicitação inválida.' }));
     try {
-      if (url.pathname.endsWith('/restore')) return send(res, 200, JSON.stringify(await restoreQuarantined(body.id)));
+      if (url.pathname.endsWith('/restore')) return send(res, 200, JSON.stringify(await restoreQuarantined(body.id, body.destination)));
       const job = scanJobs.get(body.scanId);
       if (!job || job.status !== 'completed' || !Array.isArray(job.result?.files)) return send(res, 404, JSON.stringify({ error: 'O relatório desta análise não está mais disponível.' }));
       const finding = job.result.files.find(item => item.path === body.path && item.sha256 === body.sha256);
@@ -146,7 +285,8 @@ const server = createServer(async (req, res) => {
       const activeJob = activeScans.values().next().value;
       return send(res, 409, JSON.stringify({ error: 'Já existe uma varredura em andamento.', id: activeJob.id, status: activeJob.status }));
     }
-    const id = randomBytes(8).toString('hex');
+    const operation = await operations.create('scan', { title: quickScope ? 'Análise rápida' : computerScope ? 'Análise completa' : 'Análise de arquivo ou pasta', target: body.target || body.scope });
+    const id = operation.id;
     const job = { id, status: 'running', progress: { files_scanned: 0, files_discovered: 0, errors_count: 0, current_path: '', roots: [] }, result: null, error: null, controller: new AbortController() };
     scanJobs.set(id, job);
     activeScans.set(id, job);
@@ -155,13 +295,16 @@ const server = createServer(async (req, res) => {
       defender: selected.includes('defender'),
       clamav: selected.includes('clamav'),
       signal: job.controller.signal,
-      onProgress: progress => { job.progress = { ...job.progress, ...progress }; },
-    }).then(result => {
+      incremental: body.incremental !== false,
+      onProgress: progress => { job.progress = { ...job.progress, ...progress }; operations.checkpoint(id, job.progress); },
+    }).then(async result => {
       job.status = result.cancelled ? 'cancelled' : 'completed';
       job.result = result;
-    }).catch(error => {
+      await operations.update(id, { status: job.status, result, progress: job.progress });
+    }).catch(async error => {
       job.status = 'failed';
       job.error = error.message;
+      await operations.update(id, { status: 'failed', error: error.message, progress: job.progress }).catch(() => {});
     }).finally(() => {
       activeScans.delete(id);
       setTimeout(() => scanJobs.delete(id), 10 * 60 * 1000).unref?.();
@@ -169,7 +312,8 @@ const server = createServer(async (req, res) => {
     return send(res, 202, JSON.stringify({ id, status: job.status }));
   }
   send(res, 404, JSON.stringify({ error: 'Rota não encontrada.' }));
-});
+}
+const server = createServer((req, res) => { void handleRequest(req, res).catch(error => { if (!res.headersSent && !res.destroyed) send(res, 500, JSON.stringify({ error: error.message })); }); });
 
 let port = 0;
 server.on('listening', () => {
@@ -177,4 +321,6 @@ server.on('listening', () => {
   console.log(`AntiCyberVirus ${VERSION} disponível somente neste computador: http://127.0.0.1:${port}/?token=${token}`);
   console.log('Mantenha esta janela aberta durante o uso; Ctrl+C encerra o aplicativo.');
 });
-server.listen(0, '127.0.0.1');
+operationsReady.then(() => server.listen(0, '127.0.0.1')).catch(error => { console.error(error.message); process.exitCode = 1; });
+setInterval(() => { void sampleProgramUsage(); }, 60000).unref();
+void sampleProgramUsage();

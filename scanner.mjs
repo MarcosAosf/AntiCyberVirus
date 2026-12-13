@@ -1,3 +1,5 @@
+import { quarantinePaths, inheritQuarantinePermissions, prepareQuarantine, readQuarantineMetadata, writeQuarantineMetadata } from './quarantine-integrity.mjs';
+import { StaticAnalysisCache } from './scan-cache.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants as fsConstants, createReadStream, existsSync, lstatSync, readdirSync } from 'node:fs';
 import { copyFile, lstat, mkdir, open, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
@@ -6,8 +8,8 @@ import path from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
 import { getAsset, isSea } from 'node:sea';
 
-export const VERSION = '0.7.3';
-export const ENGINE_VERSION = '0.2.0';
+export const VERSION = '0.8.0';
+export const ENGINE_VERSION = '0.3.0';
 const SAMPLE_LIMIT = 16 * 1024 * 1024;
 const MAX_FILES = 100000;
 const COMPUTER_SCOPE = '@computer';
@@ -59,40 +61,35 @@ function scanPaths(target) {
 
 const quarantineDirectory = () => path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'AntiCyberVirus', 'Quarantine');
 
-export async function quarantineFinding(file, expectedSha256, source = 'AntiCyberVirus') {
-  const originalPath = path.resolve(file);
-  const before = await lstat(originalPath);
-  if (!before.isFile() || before.isSymbolicLink()) throw new Error('O item não é um arquivo regular; a quarentena foi recusada.');
-  const identity = await hashFile(originalPath);
-  if (identity.sha256 !== expectedSha256) throw new Error('O arquivo mudou desde a análise. Execute uma nova varredura antes de colocá-lo em quarentena.');
-  const directory = quarantineDirectory();
-  await mkdir(directory, { recursive: true });
-  const id = randomUUID();
-  const quarantinedPath = path.join(directory, `${id}.acv-quarantine`);
-  const metadataPath = path.join(directory, `${id}.json`);
-  await moveVerified(originalPath, quarantinedPath, identity.sha256, identity.bytes, before.mtimeMs);
-  const metadata = { id, originalPath, quarantinedPath, sha256: identity.sha256, bytes: identity.bytes, source, quarantinedAt: new Date().toISOString() };
-  try { await writeFile(metadataPath, JSON.stringify(metadata, null, 2), { flag: 'wx' }); }
-  catch (error) {
-    await moveVerified(quarantinedPath, originalPath, identity.sha256, identity.bytes).catch(() => {});
-    throw error;
-  }
-  return { id, originalPath, quarantined: true, quarantinedAt: metadata.quarantinedAt };
+let quarantineQueue = Promise.resolve();
+function serializeQuarantine(action) { const operation = quarantineQueue.then(action); quarantineQueue = operation.catch(() => {}); return operation; }
+export function quarantineFinding(file, expectedSha256, source = 'AntiCyberVirus') {
+  return serializeQuarantine(async () => {
+    const originalPath = path.resolve(file);
+    const before = await lstat(originalPath);
+    if (!before.isFile() || before.isSymbolicLink()) throw new Error('O item não é um arquivo regular.');
+    const identity = await hashFile(originalPath);
+    if (identity.sha256 !== expectedSha256) throw new Error('O arquivo mudou desde a análise. Analise novamente.');
+    const directory = quarantineDirectory();
+    const relative = path.relative(directory, originalPath);
+    if (!relative || (!relative.startsWith('..') && !path.isAbsolute(relative))) throw new Error('O arquivo já está dentro da quarentena.');
+    await prepareQuarantine(directory);
+    const id = randomUUID(); const paths = quarantinePaths(directory, id);
+    const metadata = { version: 2, id, originalPath, sha256: identity.sha256, bytes: identity.bytes, source, quarantinedAt: new Date().toISOString(), state: 'prepared' };
+    await writeQuarantineMetadata(directory, metadata, true);
+    try { await moveVerified(originalPath, paths.blob, identity.sha256, identity.bytes, before.mtimeMs, () => inheritQuarantinePermissions(paths.blob)); }
+    catch (error) { if (!existsSync(paths.blob)) await unlink(paths.metadata).catch(() => {}); throw error; }
+    try { await writeQuarantineMetadata(directory, { ...metadata, state: 'quarantined' }); }
+    catch { return { id, originalPath, quarantined: true, quarantinedAt: metadata.quarantinedAt, warning: 'Arquivo preservado com registro de recuperação pendente.' }; }
+    return { id, originalPath, quarantined: true, quarantinedAt: metadata.quarantinedAt };
+  });
 }
 
-async function moveVerified(source, destination, expectedSha256, expectedBytes, expectedMtime) {
+async function moveVerified(source, destination, expectedSha256, expectedBytes, expectedMtime, afterCopy) {
   const before = await lstat(source);
   if (!before.isFile() || before.isSymbolicLink() || before.size !== expectedBytes || (expectedMtime !== undefined && before.mtimeMs !== expectedMtime)) {
     throw new Error('O arquivo mudou durante a operação; a transferência foi recusada.');
   }
-  try {
-    await rename(source, destination);
-    if ((await hashFile(destination)).sha256 !== expectedSha256) {
-      await rename(destination, source).catch(() => {});
-      throw new Error('O arquivo mudou durante a operação; a transferência foi desfeita.');
-    }
-    return;
-  } catch (error) { if (error.code !== 'EXDEV') throw error; }
   await copyFile(source, destination, fsConstants.COPYFILE_EXCL);
   try {
     if ((await hashFile(destination)).sha256 !== expectedSha256) throw new Error('A cópia não corresponde ao arquivo analisado.');
@@ -100,6 +97,8 @@ async function moveVerified(source, destination, expectedSha256, expectedBytes, 
     if (after.size !== before.size || after.mtimeMs !== before.mtimeMs || (await hashFile(source)).sha256 !== expectedSha256) {
       throw new Error('O arquivo mudou durante a operação; a transferência foi recusada.');
     }
+    if (afterCopy) await afterCopy();
+    const durable = await open(destination, 'r+'); try { await durable.sync(); } finally { await durable.close(); }
     await unlink(source);
   } catch (error) {
     await unlink(destination).catch(() => {});
@@ -114,143 +113,39 @@ export async function listQuarantined() {
   catch (error) { if (error.code === 'ENOENT') return []; throw error; }
   const records = [];
   for (const entry of entries) {
-    if (!entry.isFile() || !/^[0-9a-f-]{36}\.json$/i.test(entry.name)) continue;
+    if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
+    const id = entry.name.slice(0, -5);
     try {
-      const record = JSON.parse(await readFile(path.join(directory, entry.name), 'utf8'));
-      records.push({ id: record.id, originalPath: record.originalPath, sha256: record.sha256, bytes: record.bytes, source: record.source, quarantinedAt: record.quarantinedAt, present: existsSync(record.quarantinedPath) });
-    } catch { /* Ignora metadados incompletos sem remover arquivos. */ }
+      const record = await readQuarantineMetadata(directory, id);
+      records.push({ id, originalPath: record.originalPath, sha256: record.sha256, bytes: record.bytes, source: record.source, quarantinedAt: record.quarantinedAt, present: existsSync(record.quarantinedPath), state: record.state || 'legacy', legacy: Boolean(record.legacy) });
+    } catch { records.push({ id, source: 'Registro requer revisão', originalPath: 'Metadados inválidos ou alterados. Os arquivos foram preservados.', quarantinedAt: '', present: false, integrityError: true }); }
   }
   return records.sort((a, b) => b.quarantinedAt.localeCompare(a.quarantinedAt));
 }
 
-export async function restoreQuarantined(id) {
-  if (!/^[0-9a-f-]{36}$/i.test(id ?? '')) throw new Error('Identificador de quarentena inválido.');
-  const directory = quarantineDirectory();
-  const metadataPath = path.join(directory, `${id}.json`);
-  const metadata = JSON.parse(await readFile(metadataPath, 'utf8'));
-  const item = await lstat(metadata.quarantinedPath);
-  if (!item.isFile() || item.isSymbolicLink()) throw new Error('O item em quarentena não é um arquivo regular.');
-  const identity = await hashFile(metadata.quarantinedPath);
-  if (identity.sha256 !== metadata.sha256) throw new Error('A amostra em quarentena mudou; restauração cancelada.');
-  if (existsSync(metadata.originalPath)) throw new Error('O caminho original já está ocupado. Escolha outro local manualmente após verificar o arquivo.');
-  await mkdir(path.dirname(metadata.originalPath), { recursive: true });
-  await moveVerified(metadata.quarantinedPath, metadata.originalPath, metadata.sha256, metadata.bytes);
-  await unlink(metadataPath);
-  return { restored: true, originalPath: metadata.originalPath };
-}
-
-const CLEANUP_AGE_DAYS = 180;
-const TEMP_CLEANUP_AGE_DAYS = 7;
-const CLEANUP_MAX_VISITED = 100000;
-const CLEANUP_MAX_CANDIDATES = 3000;
-const TEMP_EXTENSIONS = new Set(['.tmp', '.temp', '.bak', '.old', '.cache']);
-const CLEANUP_SKIP_NAMES = new Set(['desktop.ini', 'thumbs.db', 'ehthumbs.db', 'iconcache.db', '$recycle.bin', 'system volume information']);
-const CLEANUP_SKIP_DIR_NAMES = new Set(['node_modules', '.git', '.svn', '.hg', '.venv', 'venv', '.cache', 'vendor', 'coverage', '.gradle']);
-
-export function cleanupRoots(scope = 'all') {
-  if (process.platform !== 'win32') return [];
-  const profile = path.resolve(os.homedir());
-  const personalRoots = ['Desktop', 'Documents', 'Downloads', 'Pictures', 'Videos', 'Music']
-    .map(name => path.join(profile, name));
-  const localAppData = process.env.LOCALAPPDATA ? path.resolve(process.env.LOCALAPPDATA) : path.join(profile, 'AppData', 'Local');
-  const temp = path.resolve(process.env.TEMP || process.env.TMP || path.join(localAppData, 'Temp'));
-  const tempRelative = path.relative(localAppData, temp);
-  const temporaryRoots = tempRelative && tempRelative !== '..' && !tempRelative.startsWith(`..${path.sep}`) && !path.isAbsolute(tempRelative) ? [temp] : [];
-  const roots = scope === 'temporary' ? temporaryRoots : [...personalRoots, ...temporaryRoots];
-  return [...new Set(roots.map(value => path.resolve(value)))].filter(existsSync);
-}
-
-function isCleanupPathAllowed(target) {
-  const absolute = path.resolve(target);
-  return cleanupRoots().some(root => {
-    const relative = path.relative(root, absolute);
-    return relative && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+export function restoreQuarantined(id, legacyDestination) {
+  return serializeQuarantine(async () => {
+    const directory = quarantineDirectory();
+    const metadata = await readQuarantineMetadata(directory, id);
+    if (metadata.legacy && (!legacyDestination || !path.isAbsolute(legacyDestination))) throw new Error('Item de formato antigo. Escolha explicitamente onde restaurar o arquivo.');
+    const destination = metadata.legacy ? path.resolve(legacyDestination) : metadata.originalPath;
+    if (path.relative(directory, destination) === '' || (!path.relative(directory, destination).startsWith('..') && !path.isAbsolute(path.relative(directory, destination)))) throw new Error('Escolha um destino fora da quarentena.');
+    const paths = quarantinePaths(directory, id);
+    const item = await lstat(paths.blob);
+    if (!item.isFile() || item.isSymbolicLink()) throw new Error('A amostra não é um arquivo regular.');
+    if ((await hashFile(paths.blob)).sha256 !== metadata.sha256) throw new Error('A amostra foi alterada. Restauração recusada.');
+    if (existsSync(destination)) throw new Error('O destino já existe. Nenhum arquivo será sobrescrito.');
+    await mkdir(path.dirname(destination), { recursive: true });
+    let parent = path.dirname(destination);
+    while (true) { if ((await lstat(parent)).isSymbolicLink()) throw new Error('O destino contém um link. Escolha outra pasta.'); const next = path.dirname(parent); if (next === parent) break; parent = next; }
+    if (!metadata.legacy) await writeQuarantineMetadata(directory, { ...metadata, state: 'restoring' });
+    await moveVerified(paths.blob, destination, metadata.sha256, metadata.bytes);
+    await unlink(paths.metadata);
+    return { restored: true, originalPath: destination };
   });
 }
 
-export async function scanCleanupCandidates({ scope = 'all' } = {}) {
-  if (!['all', 'temporary'].includes(scope)) throw new Error('Escopo de limpeza inválido.');
-  const roots = cleanupRoots(scope);
-  const now = Date.now();
-  const startOfYear = new Date(new Date(now).getFullYear(), 0, 1).getTime();
-  const minimumAgeDays = scope === 'temporary' ? TEMP_CLEANUP_AGE_DAYS : CLEANUP_AGE_DAYS;
-  const cutoff = now - minimumAgeDays * 24 * 60 * 60 * 1000;
-  const candidates = [];
-  const pending = [];
-  let visited = 0;
-  let omitted = 0;
-  if (!roots.length) return { createdAt: new Date().toISOString(), scope, minimumAgeDays, startYear: new Date(now).getFullYear(), roots, visited, omitted, candidates };
-  for (const root of roots) {
-    try {
-      const info = await lstat(root);
-      if (info.isDirectory() && !info.isSymbolicLink()) pending.push({ directory: root, isRoot: true, temp: path.resolve(process.env.TEMP || process.env.TMP || '').toLowerCase() === root.toLowerCase() });
-    } catch { /* Pastas pessoais ausentes ou sem acesso são ignoradas. */ }
-  }
-  while (pending.length && visited < CLEANUP_MAX_VISITED) {
-    const current = pending.pop();
-    let entries;
-    let dirInfo;
-    try {
-      dirInfo = await lstat(current.directory);
-      if (!dirInfo.isDirectory() || dirInfo.isSymbolicLink()) continue;
-      entries = await readdir(current.directory, { withFileTypes: true });
-    } catch { continue; }
-    if (!entries.length && !current.isRoot && dirInfo.mtimeMs >= startOfYear && dirInfo.mtimeMs <= cutoff) {
-      const item = { id: randomUUID(), type: 'directory', category: 'Pasta vazia', path: current.directory, bytes: 0, modifiedAt: dirInfo.mtime.toISOString(), mtimeMs: dirInfo.mtimeMs, ageDays: Math.floor((now - dirInfo.mtimeMs) / 86400000), minimumAgeDays };
-      if (candidates.length < CLEANUP_MAX_CANDIDATES) candidates.push(item); else omitted++;
-      continue;
-    }
-    for (const entry of entries) {
-      if (visited >= CLEANUP_MAX_VISITED) break;
-      if (entry.name.startsWith('.') || CLEANUP_SKIP_NAMES.has(entry.name.toLowerCase()) || entry.isSymbolicLink()) continue;
-      visited++;
-      const fullPath = path.join(current.directory, entry.name);
-      let info;
-      try { info = await lstat(fullPath); } catch { continue; }
-      if (info.isSymbolicLink()) continue;
-      if (info.isDirectory()) {
-        if (CLEANUP_SKIP_DIR_NAMES.has(entry.name.toLowerCase())) continue;
-        pending.push({ directory: fullPath, isRoot: false, temp: current.temp });
-        continue;
-      }
-      if (!info.isFile() || info.mtimeMs < startOfYear || info.mtimeMs > cutoff || info.mtimeMs > now) continue;
-      const extension = path.extname(entry.name).toLowerCase();
-      const category = current.temp || TEMP_EXTENSIONS.has(extension) || entry.name.startsWith('~$') ? 'Arquivo temporário' : 'Arquivo antigo';
-      const item = { id: randomUUID(), type: 'file', category, path: fullPath, bytes: info.size, modifiedAt: info.mtime.toISOString(), mtimeMs: info.mtimeMs, ageDays: Math.floor((now - info.mtimeMs) / 86400000), minimumAgeDays };
-      if (candidates.length < CLEANUP_MAX_CANDIDATES) candidates.push(item); else omitted++;
-    }
-  }
-  candidates.sort((a, b) => b.bytes - a.bytes || b.ageDays - a.ageDays || a.path.localeCompare(b.path));
-  return { createdAt: new Date().toISOString(), scope, minimumAgeDays, startYear: new Date(now).getFullYear(), roots, visited, omitted, candidates };
-}
-
-async function validateCleanupCandidate(candidate) {
-  if (!candidate || !isCleanupPathAllowed(candidate.path)) throw new Error('O item está fora das pastas pessoais permitidas.');
-  const info = await lstat(candidate.path);
-  if (info.isSymbolicLink() || info.mtimeMs !== candidate.mtimeMs) throw new Error('O item mudou desde a análise; faça uma nova análise.');
-  const minimumAgeDays = Number.isInteger(candidate.minimumAgeDays) ? candidate.minimumAgeDays : CLEANUP_AGE_DAYS;
-  const yearStart = new Date(new Date().getFullYear(), 0, 1).getTime();
-  const cutoff = Date.now() - minimumAgeDays * 24 * 60 * 60 * 1000;
-  if (candidate.type === 'file') {
-    if (!info.isFile() || info.size !== candidate.bytes || info.mtimeMs < yearStart || info.mtimeMs > cutoff || info.mtimeMs > Date.now()) throw new Error('O arquivo foi modificado recentemente ou não atende ao período deste ano.');
-  } else if (candidate.type === 'directory') {
-    if (!info.isDirectory() || (await readdir(candidate.path)).length !== 0 || info.mtimeMs < yearStart || info.mtimeMs > cutoff) throw new Error('A pasta deixou de estar vazia ou mudou desde a análise.');
-  } else throw new Error('Tipo de item inválido.');
-}
-
-export async function trashCleanupCandidate(candidate) {
-  await validateCleanupCandidate(candidate);
-  const payload = Buffer.from(JSON.stringify({ path: candidate.path, type: candidate.type }), 'utf8').toString('base64');
-  const script = `$ErrorActionPreference='Stop'; Add-Type -AssemblyName Microsoft.VisualBasic; $item=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${payload}')) | ConvertFrom-Json; if ($item.type -eq 'directory') { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($item.path,[Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs,[Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin) } else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($item.path,[Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs,[Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin) }; 'moved'`;
-  const encodedScript = Buffer.from(script, 'utf16le').toString('base64');
-  await new Promise((resolve, reject) => {
-    execFile('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encodedScript], { encoding: 'utf8', windowsHide: true, timeout: 60000, maxBuffer: 512 * 1024 }, (error, stdout = '', stderr = '') => {
-      if (error) reject(new Error((stderr || error.message || 'Não foi possível enviar o item à Lixeira.').trim().slice(0, 1000)));
-      else resolve(stdout);
-    });
-  });
-  return { moved: true, id: candidate.id, path: candidate.path };
-}
+export { cleanupRoots, scanCleanupCandidates, trashCleanupCandidate } from './optimization.mjs';
 
 function abortIfNeeded(signal) {
   if (signal?.aborted) {
@@ -313,7 +208,8 @@ async function* walkFiles(target, progress, signal) {
 }
 
 async function loadSignatures() {
-  const parsed = JSON.parse(await assetText('signatures.json', './signatures.json'));
+  const raw = await assetText('signatures.json', './signatures.json');
+  const parsed = JSON.parse(raw);
   if (parsed.version !== 1 || !Array.isArray(parsed.signatures)) throw new Error('Banco de assinaturas local inválido.');
   const signatures = new Map();
   for (const item of parsed.signatures) {
@@ -324,6 +220,7 @@ async function loadSignatures() {
       note: item.note ?? null,
     });
   }
+  signatures.fingerprint = createHash('sha256').update(raw).digest('hex');
   return signatures;
 }
 
@@ -412,11 +309,11 @@ function analyzeContent(sample, bytes, signature, filePath) {
   }
 
   const injection = [/\bVirtualAllocEx\b/i, /\bWriteProcessMemory\b/i, /\b(CreateRemoteThread|NtCreateThreadEx|QueueUserAPC)\b/i].filter(has).length;
-  if (injection >= 3) add('process-injection-api-combination', 'suspicious', 'medium', 'Combinação de APIs de injeção de processo', 'O arquivo contém nomes de APIs associados a escrita e execução em outro processo; a presença textual não comprova uso.', { indicators: ['VirtualAllocEx', 'WriteProcessMemory', 'CreateRemoteThread/NtCreateThreadEx/QueueUserAPC'] });
+  if (pe && !pe.malformed && injection >= 3) add('process-injection-api-combination', 'suspicious', 'medium', 'Combinação de APIs de injeção de processo', 'O arquivo contém nomes de APIs associados a escrita e execução em outro processo; a presença textual não comprova uso.', { indicators: ['VirtualAllocEx', 'WriteProcessMemory', 'CreateRemoteThread/NtCreateThreadEx/QueueUserAPC'] });
 
   const encryption = /\b(BCryptEncrypt|CryptEncrypt)\b/i.test(text);
   const fileOps = [/\bDeleteFileW\b/i, /\bMoveFileExW\b/i, /\bSetFileAttributesW\b/i, /\bFindFirstFileW\b/i].filter(has).length;
-  if (encryption && fileOps >= 2) add('bulk-file-encryption-api-combination', 'suspicious', 'medium', 'Combinação de criptografia e operações em lote de arquivos', 'A combinação pode aparecer em ransomware, ferramentas de backup ou software legítimo; exige triagem humana.', { crypto_api: true, file_operation_indicators: fileOps });
+  if (pe && !pe.malformed && encryption && fileOps >= 2) add('bulk-file-encryption-api-combination', 'suspicious', 'medium', 'Combinação de criptografia e operações em lote de arquivos', 'A combinação pode aparecer em ransomware, ferramentas de backup ou software legítimo; exige triagem humana.', { crypto_api: true, file_operation_indicators: fileOps });
 
   const encodedPowerShell = scriptLike && /\b(powershell|pwsh)(\.exe)?\b[\s\S]{0,160}-(enc|encodedcommand)\b/i.test(text);
   const downloadExec = scriptLike && /\b(DownloadString|DownloadFile)\b/i.test(text) && /\b(IEX|Invoke-Expression|FromBase64String)\b/i.test(text);
@@ -440,11 +337,16 @@ function analyzeContent(sample, bytes, signature, filePath) {
   };
 }
 
-async function inspectFile(file, signatures, signal) {
+async function inspectFile(file, signatures, signal, cache) {
   abortIfNeeded(signal);
   const before = await lstat(file);
   if (!before.isFile() || before.isSymbolicLink()) throw new Error('O arquivo deixou de ser um arquivo regular durante a varredura.');
   const identity = await hashFile(file, signal);
+  const afterHash = await lstat(file);
+  if (before.size !== afterHash.size || before.mtimeMs !== afterHash.mtimeMs || before.ctimeMs !== afterHash.ctimeMs || before.ino !== afterHash.ino) throw new Error('O arquivo mudou durante a leitura.');
+  const cacheKey = ENGINE_VERSION + ':' + signatures.fingerprint + ':' + path.extname(file).toLowerCase() + ':' + identity.sha256;
+  const cached = cache?.get(cacheKey);
+  if (cached) return { path: file, sha256: identity.sha256, bytes: identity.bytes, own_engine: cached, local_signature: signatures.get(identity.sha256) ?? null, static_cache_hit: true };
   const handle = await open(file, 'r');
   let sample;
   try {
@@ -452,15 +354,21 @@ async function inspectFile(file, signatures, signal) {
     if (!stat.isFile()) throw new Error('Não é um arquivo regular.');
     const length = Math.min(stat.size, SAMPLE_LIMIT);
     sample = Buffer.alloc(length);
-    if (length) await handle.read(sample, 0, length, 0);
+    let offset = 0;
+    while (offset < length) { const read = await handle.read(sample, offset, length - offset, offset); if (!read.bytesRead) throw new Error('Leitura incompleta.'); offset += read.bytesRead; }
   } finally { await handle.close(); }
   abortIfNeeded(signal);
+  const after = await lstat(file);
+  if (after.size !== before.size || after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs || after.ino !== before.ino) throw new Error('O arquivo mudou durante a análise.');
   const signature = signatures.get(identity.sha256) ?? null;
+  const analysis = analyzeContent(sample, identity.bytes, signature, file);
+  cache?.put(cacheKey, analysis);
   return {
     path: file,
     sha256: identity.sha256,
     bytes: identity.bytes,
-    own_engine: analyzeContent(sample, identity.bytes, signature, file),
+    own_engine: analysis,
+    static_cache_hit: false,
     local_signature: signature,
   };
 }
@@ -604,11 +512,13 @@ export async function runClamAV(target, { signal, onProgress } = {}) {
   return { status: 'no_detection', database_updated: databaseState.updated, findings: [], output: outputs };
 }
 
-export async function scanTarget(target, { defender = false, clamav = false, signal, onProgress } = {}) {
+export async function scanTarget(target, { defender = false, clamav = false, signal, onProgress, incremental = true, cacheDirectory } = {}) {
   const computer = target === COMPUTER_SCOPE;
   const quick = target === QUICK_SCAN_SCOPE;
   const resolved = computer ? 'Este computador' : quick ? 'Análise rápida · pastas e extensões prioritárias' : path.resolve(target);
   const signatures = await loadSignatures();
+  const cache = incremental ? await new StaticAnalysisCache(cacheDirectory).load() : null;
+  let cacheHits = 0;
   const records = [];
   const progress = { files_scanned: 0, files_discovered: 0, errors_count: 0, errors: [], roots: [], current_path: '', limit_reached: false };
   const counts = { detected: 0, suspicious: 0, test_signature: 0, partial_sample: 0 };
@@ -631,13 +541,14 @@ export async function scanTarget(target, { defender = false, clamav = false, sig
         const file = files[nextFileIndex++];
         progress.current_path = file;
         try {
-          const record = await inspectFile(file, signatures, signal);
+          const record = await inspectFile(file, signatures, signal, cache);
           progress.files_scanned++;
+          if (record.static_cache_hit) cacheHits++;
           const verdict = record.own_engine.verdict;
           record.detections = verdict === 'detected' ? ['AntiCyberVirus · assinatura local']
             : verdict === 'test_signature' ? ['Assinatura de teste EICAR']
               : verdict === 'suspicious' ? ['AntiCyberVirus · heurística (suspeita)'] : [];
-          if (record.own_engine.coverage !== 'full_file_static') counts.partial_sample++;
+          if (record.own_engine.engine.coverage !== 'full_file_static') counts.partial_sample++;
           if (verdict === 'detected') counts.detected++;
           if (verdict === 'suspicious') counts.suspicious++;
           if (verdict === 'test_signature') counts.test_signature++;
@@ -660,7 +571,7 @@ export async function scanTarget(target, { defender = false, clamav = false, sig
     if (error.name !== 'AbortError') throw error;
     cancelled = true;
   }
-  onProgress?.({ ...progress, findings_reported: records.length, done: true, cancelled });
+  onProgress?.({ ...progress, findings_reported: records.length, done: false, cancelled });
   let externalDefender = null;
   let externalClamav = null;
   if (defender && !cancelled) externalDefender = await runDefender(computer ? COMPUTER_SCOPE : target, { signal, onProgress });
@@ -675,7 +586,7 @@ export async function scanTarget(target, { defender = false, clamav = false, sig
     }
     try {
       const identity = await hashFile(absoluteFile);
-      records.push({ path: absoluteFile, sha256: identity.sha256, bytes: identity.bytes, detections: ['Microsoft Defender'], local_signature: { label: 'Microsoft Defender · ameaça ' + item.threatId }, own_engine: { verdict: 'no_detection', coverage: 'full_file_static' } });
+      records.push({ path: absoluteFile, sha256: identity.sha256, bytes: identity.bytes, detections: ['Microsoft Defender'], local_signature: { label: 'Microsoft Defender · ameaça ' + item.threatId }, own_engine: { verdict: 'no_detection', findings: [], engine: { coverage: 'external_detection' } } });
     } catch { /* A origem mudou ou não está acessível; não a ofereça para quarentena. */ }
   }
   for (const line of externalClamav?.findings ?? []) {
@@ -688,9 +599,11 @@ export async function scanTarget(target, { defender = false, clamav = false, sig
     if (existing) { existing.detections = [...new Set([...(existing.detections ?? []), 'ClamAV'])]; continue; }
     try {
       const identity = await hashFile(absoluteFile);
-      records.push({ path: absoluteFile, sha256: identity.sha256, bytes: identity.bytes, detections: ['ClamAV'], local_signature: { label: label.slice(0, -6).trim() }, own_engine: { verdict: 'no_detection', coverage: 'full_file_static' } });
+      records.push({ path: absoluteFile, sha256: identity.sha256, bytes: identity.bytes, detections: ['ClamAV'], local_signature: { label: label.slice(0, -6).trim() }, own_engine: { verdict: 'no_detection', findings: [], engine: { coverage: 'external_detection' } } });
     } catch { /* A origem mudou ou não está acessível; não a ofereça para quarentena. */ }
   }
+  onProgress?.({ ...progress, done: true, cancelled });
+  if (cache) await cache.save().catch(() => {});
   const engineHits = counts.detected > 0;
   const suspicious = counts.suspicious > 0;
   const testSignature = counts.test_signature > 0;
@@ -701,6 +614,7 @@ export async function scanTarget(target, { defender = false, clamav = false, sig
     || ['unavailable', 'scan_error', 'possible_detection_or_error'].includes(externalDefender?.status);
   const result = engineHits || clamHit || defenderHit ? 'detection' : suspicious ? 'suspicious' : testSignature ? 'test_signature' : partial ? 'partial' : 'no_detection';
   return {
+    static_cache: { hits: cacheHits, enabled: incremental, note: 'SHA-256 do arquivo inteiro conferido antes de reutilizar a análise estática.' },
     product: 'AntiCyberVirus', version: VERSION, target: resolved, scope: computer ? 'fixed-local-drives' : quick ? 'quick-priority-locations' : 'selected-path', roots: progress.roots, files_scanned: progress.files_scanned, files_discovered: progress.files_discovered, files_omitted_from_details: Math.max(0, progress.files_scanned - records.length), access_errors: progress.errors_count, error_samples: progress.errors, cancelled, limit_reached: progress.limit_reached, findings_count: { ...counts, clamav: externalClamav?.findings?.length ?? 0, defender: externalDefender?.findings?.length ?? 0 }, result, files: records,
     own_engine: { name: 'AntiCyberVirus Static Engine', version: ENGINE_VERSION, signatures: signatures.size, behavior: 'somente leitura; não executa nem remedia arquivos', limitations: ['heurísticas podem gerar falsos positivos', 'sem telemetria ou proteção em tempo real', 'análise heurística limitada ao trecho inicial de 16 MiB por arquivo', 'banco de assinaturas de exemplo não é uma base de malware de produção'] },
     defender: externalDefender, clamav: externalClamav,

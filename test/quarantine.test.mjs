@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtemp, writeFile, readFile, rm, stat } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { quarantineFinding, restoreQuarantined, listQuarantined } from '../scanner.mjs';
+
+test('quarentena: integridade, restauração e recusa de sobrescrita', { timeout: 40000 }, async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'acv-quarantine-test-'));
+  const previous = process.env.LOCALAPPDATA; process.env.LOCALAPPDATA = root;
+  t.after(async () => { if (previous === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = previous; assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('acv-quarantine-test-')); await rm(root, { recursive: true, force: true }); });
+  const file = path.join(root, 'benigno.txt'), text = 'arquivo benigno para teste de quarentena';
+  await writeFile(file, text); const hash = createHash('sha256').update(text).digest('hex');
+  const item = await quarantineFinding(file, hash);
+  await assert.rejects(stat(file), { code: 'ENOENT' });
+  const directory = path.join(root, 'AntiCyberVirus', 'Quarantine'), metadata = path.join(directory, item.id + '.json');
+  const saved = await readFile(metadata, 'utf8'), record = JSON.parse(saved);
+  assert.equal(record.version, 2); assert.equal(record.authentication.length, 64);
+  await writeFile(file, 'arquivo novo que deve ser preservado');
+  await assert.rejects(restoreQuarantined(item.id), /já existe/);
+  assert.equal(await readFile(file, 'utf8'), 'arquivo novo que deve ser preservado');
+  await rm(file);
+  await writeFile(metadata, JSON.stringify({ ...record, bytes: record.bytes + 1 }));
+  await assert.rejects(restoreQuarantined(item.id), /alterados/);
+  assert.equal((await listQuarantined())[0].integrityError, true);
+  await writeFile(metadata, saved);
+  await restoreQuarantined(item.id);
+  assert.equal(await readFile(file, 'utf8'), text);
+  assert.equal((await listQuarantined()).length, 0);
+});

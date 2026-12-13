@@ -1,11 +1,22 @@
-const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell, screen } = require('electron');
 const { spawn, execFile } = require('node:child_process');
 const { existsSync, mkdirSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 
+const desktopProfile = path.join(process.env.LOCALAPPDATA || app.getPath('appData'), 'AntiCyberVirus', 'Desktop');
+mkdirSync(desktopProfile, { recursive: true });
+app.setPath('userData', desktopProfile);
+
 let service = null;
 let mainWindow = null;
 let clamavRoot = null;
+let trustedOrigin = null;
+function handleLocal(channel, handler) {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents || !event.senderFrame || new URL(event.senderFrame.url).origin !== trustedOrigin) throw new Error('Origem da solicitação inválida.');
+    return handler(event, ...args);
+  });
+}
 
 function findClamScan(directory, depth = 0) {
   if (!existsSync(directory) || depth > 3) return null;
@@ -56,7 +67,8 @@ function startService() {
       env.ANTICYBERVIRUS_CLAMAV_ROOT = clamavRoot;
       env.ANTICYBERVIRUS_CLAMAV_DB = path.join(app.getPath('userData'), 'ClamAV', 'database');
     }
-    service = spawn(exe, [], { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    delete env.ELECTRON_RUN_AS_NODE;
+    service = spawn(app.isPackaged ? exe : (process.env.npm_node_execpath || 'node.exe'), app.isPackaged ? [] : [path.join(__dirname, '..', 'server.mjs')], { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     let settled = false;
@@ -84,11 +96,14 @@ function startService() {
 }
 
 function createWindow(url) {
+  trustedOrigin = new URL(url).origin;
+  const area = screen.getPrimaryDisplay().workAreaSize;
   mainWindow = new BrowserWindow({
-    width: 1120,
-    height: 820,
-    minWidth: 760,
-    minHeight: 620,
+    width: Math.min(1240, area.width - 32),
+    height: Math.min(880, area.height - 32),
+    minWidth: Math.min(680, area.width - 32),
+    minHeight: Math.min(520, area.height - 32),
+    center: true,
     show: false,
     backgroundColor: '#0d1115',
     title: 'AntiCyberVirus',
@@ -105,7 +120,7 @@ function createWindow(url) {
     return { action: 'deny' };
   });
   mainWindow.webContents.on('will-navigate', (event, target) => {
-    if (!target.startsWith('http://127.0.0.1:')) event.preventDefault();
+    if (new URL(target).origin !== new URL(url).origin) event.preventDefault();
   });
   mainWindow.once('ready-to-show', () => mainWindow.show());
   mainWindow.on('closed', () => { mainWindow = null; });
@@ -115,15 +130,16 @@ function createWindow(url) {
   });
 }
 
-ipcMain.handle('select-target', async () => {
+handleLocal('select-target', async () => {
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: 'Selecione um arquivo ou pasta para analisar',
-    properties: ['openFile', 'openDirectory'],
+    title: 'Selecione uma pasta para analisar',
+    properties: ['openDirectory'],
+    buttonLabel: 'Analisar esta pasta',
   });
   return result.canceled ? null : result.filePaths[0] ?? null;
 });
 
-ipcMain.handle('select-file', async () => {
+handleLocal('select-file', async () => {
   const result = await dialog.showOpenDialog(mainWindow, {
     title: 'Selecione um arquivo para analisar localmente',
     properties: ['openFile'],
@@ -131,12 +147,50 @@ ipcMain.handle('select-file', async () => {
   return result.canceled ? null : result.filePaths[0] ?? null;
 });
 
-ipcMain.handle('open-apps-settings', async () => {
+const windowsSettings = new Map([
+  ['power', 'ms-settings:powersleep'], ['graphics', 'ms-settings:display-advancedgraphics'],
+  ['captures', 'ms-settings:gaming-gamedvr'], ['game-mode', 'ms-settings:gaming-gamemode'],
+  ['startup', 'ms-settings:startupapps'], ['mouse', 'ms-settings:mousetouchpad'],
+  ['storage', 'ms-settings:storagesense'], ['apps', 'ms-settings:appsfeatures'],
+]);
+handleLocal('open-windows-settings', async (_event, setting) => {
+  const uri = windowsSettings.get(setting);
+  if (!uri) throw new Error('Página de configuração inválida.');
+  await shell.openExternal(uri);
+  return true;
+});
+
+handleLocal('select-restore-destination', async (_event, name) => {
+  const result = await dialog.showSaveDialog(mainWindow, { title: 'Restaurar item de formato antigo', defaultPath: path.basename(typeof name === 'string' ? name : 'arquivo-restaurado'), buttonLabel: 'Escolher destino' });
+  return result.canceled ? null : result.filePath;
+});
+
+handleLocal('open-apps-settings', async () => {
   await shell.openExternal('ms-settings:appsfeatures');
   return true;
 });
 
+handleLocal('select-cleanup-folder', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, { title: 'Selecione uma pasta pessoal para revisar', properties: ['openDirectory'] });
+  return result.canceled ? null : result.filePaths[0] ?? null;
+});
+
+handleLocal('open-storage-settings', async () => {
+  await shell.openExternal('ms-settings:storagesense');
+  return true;
+});
+
+handleLocal('show-item', async (_event, file) => {
+  if (typeof file !== 'string' || file.length > 4096 || !path.isAbsolute(file) || !existsSync(file)) throw new Error('Caminho indisponível.');
+  shell.showItemInFolder(file);
+  return true;
+});
+
+const ownsInstance = app.requestSingleInstanceLock();
+if (!ownsInstance) app.quit();
+app.on('second-instance', () => { if (mainWindow) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.show(); mainWindow.focus(); } });
 app.whenReady().then(async () => {
+  if (!ownsInstance) return;
   try {
     clamavRoot = ensureClamAV();
     createWindow(await startService());

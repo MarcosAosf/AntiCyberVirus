@@ -7,57 +7,52 @@
   <title>AntiCyberVirus</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
+  <script src="/dashboard.js" defer></script>
 </head>
 <body>
   <header class="topbar">
     <div class="brandmark">A</div>
-    <div class="brand"><strong>AntiCyberVirus</strong><small>ANÁLISE LOCAL · 0.7.3</small></div>
-    <nav class="main-nav" aria-label="Seções do aplicativo">
-      <button class="nav-button active" data-view="overview">Visão geral</button>
-      <button class="nav-button" data-view="protection">Proteção</button>
-      <button class="nav-button" data-view="optimization">Otimização</button>
-    </nav>
+    <div class="brand"><strong>AntiCyberVirus</strong><small>ANÁLISE LOCAL · 0.8.0</small></div>
+    <details id="main-menu" class="main-menu"><summary aria-label="Explorar funções">Explorar <span aria-hidden="true">⌄</span></summary><nav aria-label="Funções do aplicativo">
+      <button class="nav-button" data-view="protection">Análise de arquivos</button>
+      <button class="nav-button" data-view="optimization">Espaço e limpeza</button>
+      <button class="nav-button" data-view="quarantine">Quarentena</button>
+      <button class="nav-button" data-view="history">Histórico e relatórios</button>
+      <button class="nav-button" data-view="tools">Ajustes e preferências</button>
+    </nav></details>
     <span id="connection" class="pill">Conectando…</span>
   </header>
 
-  <main>
-    <section id="overview-view" class="app-view" data-view-panel="overview">
-      <section class="hero card">
-        <div class="hero-copy">
-          <div class="eyebrow">PAINEL DE SEGURANÇA</div>
-          <h1>Seu PC, sob<br><em>uma visão clara.</em></h1>
-          <p>Verifique arquivos locais e recupere espaço revisando arquivos antigos e temporários.</p>
-          <div class="quick-actions"><button id="dashboard-scan-button" class="primary">Análise rápida <span>↗</span></button><button id="dashboard-temp-button" class="secondary">Otimizar arquivos temporários</button></div>
-        </div>
-        <div class="shield"><span>✓</span></div>
-      </section>
-
-      <section class="grid status-grid">
-        <article class="card status-card"><div class="card-head"><span class="dot" id="own-dot"></span><span>MOTOR ANTICYBERVIRUS</span></div><strong id="own-state">Carregando</strong><small id="own-detail">Assinaturas locais e regras estáticas</small></article>
-        <article class="card status-card"><div class="card-head"><span class="dot" id="defender-dot"></span><span>MICROSOFT DEFENDER</span></div><strong id="defender-state">Verificando</strong><small id="defender-detail">Lendo status do mecanismo local</small></article>
-        <article class="card status-card"><div class="card-head"><span class="dot muted" id="clam-dot"></span><span>CLAMAV</span></div><strong id="clam-state">Preparando</strong><small id="clam-detail">Verificando o mecanismo incluído</small></article>
-        <article class="card status-card"><div class="card-head"><span class="dot" id="local-dot"></span><span>ANÁLISE DE ARQUIVOS</span></div><strong id="local-state">Local e privada</strong><small id="local-detail">Arquivos permanecem no computador</small></article>
-      </section>
-
-      <section class="dashboard-grid">
-        <article class="card dashboard-card"><div class="eyebrow">ÚLTIMA ANÁLISE</div><strong id="dashboard-scan-state">Nenhuma análise nesta sessão</strong><small id="dashboard-scan-detail">A análise só começa quando você escolhe.</small></article>
-        <article class="card dashboard-card"><div class="eyebrow">OTIMIZAÇÃO</div><strong id="dashboard-cleanup-count">Ainda não analisada</strong><small id="dashboard-cleanup-detail">Arquivos antigos e temporários, sempre com revisão antes da Lixeira.</small><div id="dashboard-cleanup-progress" class="progress hidden"><span></span></div><small id="dashboard-cleanup-progress-label" class="progress-label hidden" aria-live="polite"></small></article>
-      </section>
-      <p class="hint">A varredura usa todos os discos internos fixos detectados pelo Windows; unidades removíveis e de rede ficam fora. Este motor é complementar e não substitui o Microsoft Defender.</p>
+  <main id="main-content">
+    <section id="overview-view" class="dashboard-home">
+      <div class="dashboard-intro"><div><div class="eyebrow">SEU COMPUTADOR, EM TEMPO REAL</div><h1>Tudo sob controle.</h1><p id="dashboard-headline">Uma visão dos arquivos, do espaço e das operações.</p></div><div class="dashboard-primary-actions"><button id="dashboard-scan-button" class="primary">Verificar agora <span aria-hidden="true">↗</span></button><button id="dashboard-temp-button" class="secondary">Revisar temporários</button></div></div>
+      <div class="dashboard-health"><span><i class="dot" id="defender-dot"></i>Windows: <strong id="defender-state">Verificando Windows</strong></span><span><i class="dot" id="own-dot"></i>Motor local: <strong id="own-state">Motor local</strong></span><span><i class="dot muted" id="clam-dot"></i>ClamAV: <strong id="clam-state">ClamAV</strong></span><small id="connection-detail">Arquivos permanecem neste computador</small></div>
+      <div class="dashboard-visuals">
+        <article class="card activity-visual"><div class="visual-heading"><span class="eyebrow">ATIVIDADE</span><button class="text-button" data-open-view="history">Histórico ↗</button></div><div class="activity-main"><div id="dashboard-ring" class="dashboard-ring" role="progressbar" aria-label="Progresso da operação"><div><strong id="dashboard-percent">Pronto</strong><small id="dashboard-ring-label">PARA COMEÇAR</small></div></div><div class="activity-copy"><span id="dashboard-operation-kind" class="subtle-label">SEM OPERAÇÃO ATIVA</span><h2 id="dashboard-scan-state">Seu próximo passo</h2><p id="dashboard-scan-detail">Verifique arquivos ou descubra o que ocupa espaço.</p><button id="dashboard-operation-action" class="secondary hidden">Acompanhar</button></div></div><div class="dashboard-kpis"><div><strong id="metric-files">—</strong><span>arquivos processados</span></div><div><strong id="metric-moved">—</strong><span>enviados à Lixeira</span></div><div><strong id="metric-cache">—</strong><span>análises reutilizadas</span></div></div><small id="dashboard-cleanup-count" class="hidden"></small><small id="dashboard-cleanup-detail" class="hidden"></small><div id="dashboard-cleanup-progress" class="progress hidden"><span></span></div><small id="dashboard-cleanup-progress-label" class="hidden"></small></article>
+        <article class="card space-visual"><div class="visual-heading"><span class="eyebrow">MAPA DE ESPAÇO</span><button id="dashboard-space-refresh" class="text-button">Atualizar ↻</button></div><div class="space-main"><div id="space-ring" class="space-ring" role="img" aria-label="Faça uma análise para ver o espaço por categoria"><div><strong id="space-total">—</strong><small>EXAMINADOS</small></div></div><div id="space-legend" class="space-legend"><p>Um mapa do que ocupa espaço, organizado por tipo de arquivo.</p><button id="dashboard-space-button" class="secondary">Analisar espaço</button></div></div><p id="space-note" class="visual-note">A leitura inicial verifica tamanhos e datas. Nenhum arquivo é removido.</p></article>
+      </div>
+      <div class="dashboard-bottom"><article class="card history-visual"><div class="visual-heading"><span class="eyebrow">ÚLTIMAS OPERAÇÕES</span><button class="text-button" data-open-view="history">Ver todas ↗</button></div><div id="history-chart" class="history-chart" aria-label="Gráfico das últimas operações"></div><p class="visual-note">Clique em uma coluna para abrir o relatório.</p></article><article class="card recent-visual"><div class="visual-heading"><span class="eyebrow">RESULTADOS RECENTES</span></div><div id="recent-operations" class="recent-operations"><p class="empty-state">Suas análises e limpezas aparecerão aqui.</p></div></article></div>
+      <div id="dashboard-warning" class="info-banner hidden" role="status"></div>
+      <div class="dashboard-shortcuts"><button class="text-button" data-open-view="quarantine">⌑ Quarentena</button><button class="text-button" data-open-view="tools">⚙ Ajustes do Windows</button><span>Local · revisão antes de remover · histórico preservado</span></div>
+      <div class="hidden" aria-hidden="true"><span id="defender-detail"></span><span id="own-detail"></span><span id="clam-detail"></span><span id="local-state"></span><span id="local-detail"></span><span id="local-dot"></span></div>
     </section>
 
-    <section id="protection-view" class="app-view hidden" data-view-panel="protection">
+    <footer><span>AntiCyberVirus é complementar e não substitui proteção em tempo real do Windows.</span><a href="https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus" target="_blank" rel="noreferrer">Sobre a varredura do Defender ↗</a></footer>
+  </main>
+
+  <dialog id="workspace-dialog" class="workspace-dialog" aria-labelledby="workspace-title"><header class="workspace-header"><div><div class="eyebrow">ANTICYBERVIRUS</div><h2 id="workspace-title">Detalhes</h2></div><button id="workspace-close" class="icon-button" aria-label="Voltar ao painel">×</button></header><div class="workspace-content">    <section id="protection-view" class="app-view hidden" data-view-panel="protection">
+      <div class="view-heading"><div><div class="eyebrow">PROTEÇÃO</div><h1>Análise de arquivos</h1></div><p>Escolha o alcance da análise e acompanhe cada etapa.</p></div>
       <section class="card scan-card">
         <div class="section-title"><div><div class="eyebrow">VARREDURA LOCAL</div><h2>Verificar arquivos</h2></div><span class="read-only">LEITURA · SEM REMOÇÃO AUTOMÁTICA</span></div>
         <label for="target">Arquivo ou pasta</label>
-        <div class="input-row"><input id="target" type="text" placeholder="Escolha um arquivo ou pasta para analisar" autocomplete="off"><button id="select-target-button" class="secondary">Selecionar…</button><button id="scan-button" class="primary">Analisar seleção <span>↗</span></button></div>
+        <div class="input-row"><input id="target" type="text" placeholder="Escolha um arquivo ou pasta para analisar" autocomplete="off"><button id="select-target-button" class="secondary">Pasta…</button><button id="select-scan-file-button" class="secondary">Arquivo…</button><button id="scan-button" class="primary">Analisar seleção <span>↗</span></button></div>
         <div class="input-row computer-row"><button id="scan-quick-button" class="primary">Análise rápida <span>↗</span></button><button id="scan-computer-button" class="secondary">Varredura completa · todos os discos fixos</button><button id="scan-cancel-button" class="secondary hidden">Cancelar análise</button></div>
-        <div class="engine-row">
+        <details class="advanced-options"><summary>Opções de análise</summary><div class="engine-row">
           <span class="label-muted">Motor próprio · verificações adicionais (mais lentas)</span>
           <label class="check"><input type="checkbox" id="use-defender"><span>Microsoft Defender</span></label>
-          <label class="check"><input type="checkbox" id="use-clam"><span>ClamAV incluído</span></label>
+          <label class="check"><input type="checkbox" id="use-clam"><span>ClamAV incluído</span></label><label class="check"><input type="checkbox" id="use-incremental" checked><span>Reutilizar análise estática após conferir SHA-256</span></label>
         </div>
-        <p class="hint">A análise rápida verifica arquivos executáveis, scripts, instaladores e arquivos compactados em Downloads, Área de Trabalho, TEMP e pastas de inicialização. A varredura completa percorre os discos fixos (até 100 mil arquivos). Defender e ClamAV são adicionais e ficam desligados até você selecioná-los; cada um faz sua própria leitura. Detecções são apresentadas para revisão antes da quarentena.</p>
+        </details><p class="hint">A análise rápida verifica arquivos executáveis, scripts, instaladores e arquivos compactados em Downloads, Área de Trabalho, TEMP e pastas de inicialização. A varredura completa percorre os discos fixos (até 100 mil arquivos). Defender e ClamAV são adicionais e ficam desligados até você selecioná-los; cada um faz sua própria leitura. Detecções são apresentadas para revisão antes da quarentena.</p>
         <div id="scan-progress" class="scan-progress-panel hidden" aria-live="polite">
           <div id="scan-progress-ring" class="scan-progress-ring is-indeterminate" role="progressbar" aria-label="Progresso da análise" aria-valuemin="0" aria-valuemax="100" aria-valuetext="Preparando arquivos">
             <div class="scan-progress-ring-center"><strong id="scan-progress-percent">…</strong><small>ANALISADO</small></div>
@@ -77,27 +72,77 @@
         <div class="section-title"><div><div class="eyebrow">RELATÓRIO</div><h2 id="result-title">Resultado da varredura</h2></div><span id="result-badge" class="badge">—</span></div>
         <div id="result-summary" class="summary"></div>
         <div id="finding-list" class="finding-list"></div>
-        <pre id="result-detail"></pre>
+        <details class="report-details"><summary>Ver detalhes técnicos da análise</summary><pre id="result-detail"></pre></details>
       </section>
     </section>
 
     <section id="optimization-view" class="app-view hidden" data-view-panel="optimization">
+      <div class="view-heading"><div><div class="eyebrow">ESPAÇO E ORGANIZAÇÃO</div><h1>Limpeza com revisão</h1></div><p>Veja o que ocupa espaço e escolha o que deseja remover.</p></div>
       <section class="card optimization-card">
         <div class="section-title"><div><div class="eyebrow">OTIMIZAÇÃO</div><h2>Limpeza e otimização</h2></div><span class="read-only">COM REVISÃO</span></div>
-        <p class="hint optimization-intro">Arquivos antigos: usa a data de modificação, exige 180 dias e ignora timestamps anteriores a 1º de janeiro deste ano (como 1979). Temporários: analisa a pasta TEMP do usuário e considera itens com pelo menos 7 dias. Os itens selecionados vão para a Lixeira; nada é removido sem confirmação. Pastas de dependências como node_modules são ignoradas.</p>
-        <div class="quick-actions optimization-actions"><button id="cleanup-scan-button" class="secondary">Analisar arquivos antigos</button><button id="cleanup-temp-button" class="primary">Otimizar arquivos temporários <span>↗</span></button></div>
+        <p class="hint optimization-intro">Revise temporários, arquivos sem alteração e programas instalados. Três meses sem alteração não comprovam desuso. Você escolhe o que limpar; programas são desinstalados pelo Windows.</p>
+<details class="advanced-options"><summary>Pastas e critérios</summary>        <div class="optimization-controls">
+          <label>Arquivos sem alteração há <select id="cleanup-months"><option value="3">3 meses</option><option value="6">6 meses</option><option value="12">12 meses</option></select></label>
+          <label>Temporários com pelo menos <select id="cleanup-days"><option value="7">7 dias</option><option value="14">14 dias</option><option value="30">30 dias</option></select></label>
+        </div>
+        <div class="input-row"><input id="cleanup-directory" type="text" placeholder="Todas as pastas pessoais (ou escolha uma subpasta)" aria-label="Pasta pessoal para revisar"><button id="cleanup-select-folder" class="secondary">Escolher pasta…</button></div>
+</details>        <div class="quick-actions optimization-actions"><button id="cleanup-all-button" class="primary">Analisar tudo</button><button id="cleanup-temp-button" class="secondary">Revisar temporários</button><button id="cleanup-scan-button" class="secondary">Revisar arquivos</button><button id="cleanup-programs-button" class="secondary">Revisar programas</button><button id="cleanup-cancel-button" class="secondary hidden">Cancelar</button></div>
+        <details class="advanced-options"><summary>Buscar e filtrar resultados</summary>
+        <div class="optimization-controls">
+          <label>Buscar <input id="cleanup-search" type="search" placeholder="Nome ou caminho"></label>
+          <label>Tamanho mínimo (MB) <input id="cleanup-min-size" type="number" min="0" value="0"></label>
+          <label>Ordenar <select id="cleanup-sort"><option value="size">Maior tamanho</option><option value="age">Mais antigo</option><option value="name">Nome</option></select></label>
+        </div>
+        </details>
         <div id="cleanup-progress" class="progress hidden"><span></span></div>
         <div id="cleanup-progress-label" class="progress-label hidden" aria-live="polite"></div>
+        <section id="cleanup-live-progress" class="scan-progress-panel cleanup-live-progress hidden" aria-label="Acompanhamento da limpeza">
+          <div id="cleanup-progress-ring" class="scan-progress-ring cleanup-progress-ring" role="progressbar" aria-label="Arquivos processados na limpeza" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div class="scan-progress-ring-center"><strong id="cleanup-progress-percent">0%</strong><small>PROCESSADOS</small></div>
+          </div>
+          <div class="scan-progress-copy cleanup-progress-copy">
+            <strong id="cleanup-live-state" role="status">Preparando limpeza</strong>
+            <span id="cleanup-live-count">0 de 0 arquivos processados</span>
+            <div class="cleanup-live-counters">
+              <span class="cleanup-success"><b id="cleanup-moved-count">0</b> na Lixeira</span>
+              <span class="cleanup-failure"><b id="cleanup-failed-count">0</b> falhas / sem confirmação</span>
+              <span><b id="cleanup-pending-count">0</b> pendentes</span>
+            </div>
+            <span id="cleanup-live-time">Tempo decorrido: 0 s</span>
+            <span id="cleanup-live-bytes">0 B enviados à Lixeira</span>
+            <span class="hint">A porcentagem conta arquivos processados, incluindo falhas. Avança quando o Windows responde ao lote; não representa espaço liberado no disco.</span>
+            <details class="cleanup-progress-details"><summary>Ver últimos resultados confirmados</summary><ul id="cleanup-live-results"></ul></details>
+          </div>
+        </section>
+        <section id="space-drilldown" class="map-explorer hidden"><div class="section-title"><h3 id="space-category-title">Arquivos maiores</h3><button id="clear-space-filter" class="text-button">Limpar filtro</button></div><p class="hint">Maiores arquivos examinados nesta categoria. A lista é informativa; a seleção para limpeza fica abaixo.</p><div id="space-largest-list" class="program-list optimization-results"></div></section>
+        <details class="result-group"><summary>Pastas maiores e arquivos semelhantes</summary><p class="hint">Tamanhos lógicos da última análise. A semelhança por nome e tamanho não comprova conteúdo duplicado; as sugestões são limitadas.</p><div id="space-folders" class="folder-map"></div><div id="space-similar" class="program-list"></div></details>
         <div id="cleanup-status" class="summary" aria-live="polite">A análise ainda não foi iniciada.</div>
         <div id="cleanup-toolbar" class="cleanup-toolbar hidden"><label class="check"><input id="cleanup-select-all" type="checkbox"><span>Selecionar todos</span></label><button id="cleanup-trash-button" class="danger-button" disabled>Enviar selecionados à Lixeira</button></div>
-        <div id="cleanup-list" class="program-list"></div>
+        <details id="file-review-group" class="result-group"><summary>Arquivos para revisar <span id="file-review-count">Nenhuma análise</span></summary>
+        <p class="hint">Os arquivos ficam desmarcados. “Manter” retira o item das próximas sugestões. Enviar à Lixeira pode não liberar espaço até esvaziá-la.</p>
+        <div id="cleanup-list" class="program-list optimization-results" role="region" aria-label="Arquivos encontrados" tabindex="0"></div>
+        </details><details id="program-review-group" class="result-group"><summary>Programas instalados <span id="program-review-count">Abrir inventário</span></summary>
+        <label class="check"><input id="programs-old-only" type="checkbox"><span>Mostrar somente programas com execução observada antes do período escolhido</span></label>
+        <p id="programs-status" class="hint">Histórico de uso desconhecido. Aplicativos portáteis podem não aparecer; componentes compartilhados e de segurança ficam fora das sugestões.</p>
+        <div id="programs-list" class="program-list optimization-results" role="region" aria-label="Programas encontrados" tabindex="0"></div></details>
       </section>
 
-      <section class="card optimization-card">
-        <div class="eyebrow">OTIMIZAÇÕES DO ARQUIVO BAT</div>
-        <p class="hint optimization-intro">O script também muda Registro, serviços, energia e configuração de inicialização, desativa hibernação e apaga Prefetch, logs e a Lixeira. Essas ações podem alterar preferências, reduzir diagnósticos ou remover dados sem recuperação; o AntiCyberVirus não executa esse conjunto automaticamente. A limpeza disponível aqui limita-se a arquivos revisáveis na pasta TEMP e áreas pessoais.</p>
-      </section>
+      <details class="card preferences-card">
+        <summary>Preferências e histórico <span>Observação de uso, itens mantidos e limpezas</span></summary>
+        <div class="preferences-body">
+        <label class="check"><input id="observe-programs" type="checkbox"><span>Observar execução de programas localmente enquanto o AntiCyberVirus estiver aberto</span></label>
+        <p class="hint">Opcional. Coleta amostras a cada minuto, inclusive de processos em segundo plano. Salva somente identificador do programa e última observação, até 1.000 programas; registros com mais de 12 meses expiram nas próximas coletas. Há lacunas; não reconstrói o uso anterior nem comprova desuso.</p>
+        <p id="observation-status" class="summary" aria-live="polite"></p>
+        <div class="quick-actions"><button id="clear-observation" class="secondary">Apagar histórico de execução</button><button id="reset-kept" class="secondary">Voltar a sugerir itens mantidos</button><button id="open-storage" class="secondary">Armazenamento do Windows</button></div>
+        <div id="cleanup-history" class="program-list"></div>
+        </div>
+      </details>
 
+
+    </section>
+
+    <section id="quarantine-view" class="app-view hidden" data-view-panel="quarantine">
+      <div class="view-heading"><div><div class="eyebrow">REVISÃO DE DETECÇÕES</div><h1>Quarentena</h1></div><p>Confira arquivos isolados e restaure somente após verificar a detecção.</p></div>
       <section class="card optimization-card">
         <div class="section-title"><div><div class="eyebrow">QUARENTENA</div><h2>Arquivos isolados</h2></div><span class="hash-icon">⌑</span></div>
         <p class="hint optimization-intro">Arquivos mantidos aqui não são apagados. Restaure apenas se tiver certeza de que a detecção foi um falso positivo.</p>
@@ -105,12 +150,33 @@
         <div id="quarantine-list" class="program-list"><p class="empty-state">Clique em “Atualizar lista” para ver os arquivos em quarentena.</p></div>
       </section>
     </section>
+    <section id="tools-view" class="app-view hidden" data-view-panel="tools">
+      <div class="view-heading"><div><div class="eyebrow">PREFERÊNCIAS DO COMPUTADOR</div><h1>Ajustes do Windows</h1></div><p>Acesse a configuração oficial e escolha o que faz sentido para seu computador.</p></div>
+      <div class="info-banner">Cada botão abre uma página do Windows. As alterações são escolhidas por você nessa página; os recursos disponíveis dependem da versão do sistema e do hardware.</div>
+      <div class="tools-grid">
+        <article class="card tool-card"><span class="tool-icon" aria-hidden="true">↯</span><h2>Energia e suspensão</h2><p>Revise o modo de energia e os períodos de suspensão. Considere consumo, temperatura e bateria ao escolher desempenho.</p><button class="secondary" data-setting="power">Abrir energia</button></article>
+        <article class="card tool-card"><span class="tool-icon" aria-hidden="true">▣</span><h2>Gráficos e GPU</h2><p>Escolha preferências gráficas por aplicativo e veja opções de agendamento disponíveis para sua GPU.</p><button class="secondary" data-setting="graphics">Abrir gráficos</button></article>
+        <article class="card tool-card"><span class="tool-icon" aria-hidden="true">◉</span><h2>Capturas de jogos</h2><p>Revise gravação e capturas em segundo plano de acordo com a forma como você joga ou grava vídeos.</p><button class="secondary" data-setting="captures">Abrir capturas</button></article>
+        <article class="card tool-card"><span class="tool-icon" aria-hidden="true">▷</span><h2>Modo de Jogo</h2><p>Confira as preferências de jogos do Windows. O resultado de cada ajuste varia conforme o jogo e o computador.</p><button class="secondary" data-setting="game-mode">Abrir Modo de Jogo</button></article>
+        <article class="card tool-card"><span class="tool-icon" aria-hidden="true">↑</span><h2>Aplicativos na inicialização</h2><p>Revise quais aplicativos iniciam com sua conta. Preserve os que você precisa em segundo plano.</p><button class="secondary" data-setting="startup">Abrir inicialização</button></article>
+        <article class="card tool-card"><span class="tool-icon" aria-hidden="true">⌁</span><h2>Mouse</h2><p>Ajuste velocidade do ponteiro, rolagem e outras preferências de entrada na página do sistema.</p><button class="secondary" data-setting="mouse">Abrir mouse</button></article>
+        <article class="card tool-card"><span class="tool-icon" aria-hidden="true">▤</span><h2>Armazenamento</h2><p>Veja espaço por categoria e as ferramentas do Windows para temporários e componentes do sistema.</p><button class="secondary" data-setting="storage">Abrir armazenamento</button></article>
+        <article class="card tool-card"><span class="tool-icon" aria-hidden="true">⊞</span><h2>Aplicativos instalados</h2><p>Gerencie programas usando o desinstalador do sistema. O inventário para revisão também está em Otimização.</p><button class="secondary" data-setting="apps">Abrir aplicativos</button></article>
+      </div>
+      <details class="card preferences-card"><summary>Sobre as opções do arquivo BAT <span>O que foi aproveitado e o que exige avaliação individual</span></summary><div class="preferences-body"><p>A limpeza de temporários e a revisão de programas já estão integradas com seleção, confirmação e acompanhamento. Os ajustes acima abrem as páginas oficiais do Windows.</p><p>O arquivo BAT também modifica serviços, hibernação e boot, apaga Prefetch e logs e esvazia a Lixeira. Seu botão de restauração usa valores fixos, sem um registro das configurações anteriores. Esses ajustes precisam de diagnóstico e de uma forma de desfazer cada alteração antes de uma integração direta.</p></div></details>
+      <p id="tools-status" class="summary" role="status"></p>
+    </section>
 
-    <footer><span>AntiCyberVirus é complementar e não substitui proteção em tempo real do Windows.</span><a href="https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus" target="_blank" rel="noreferrer">Sobre a varredura do Defender ↗</a></footer>
-  </main>
-
-  <dialog id="threat-dialog" class="threat-dialog">
+    <section id="history-view" class="app-view hidden" data-view-panel="history"><div id="operation-history" class="operation-history"></div><section id="operation-detail" class="card hidden"><div class="section-title"><div><div class="eyebrow">RELATÓRIO PRESERVADO</div><h2 id="operation-title">Operação</h2></div><button id="operation-export" class="secondary">Exportar JSON</button></div><p id="operation-summary"></p><p id="operation-recovery" class="info-banner hidden"></p><div id="operation-results" class="operation-results"></div><details class="report-details"><summary>Ver registro técnico</summary><pre id="operation-json"></pre></details></section></section></div></dialog>
+  <dialog id="threat-dialog" class="threat-dialog" aria-labelledby="threat-title" aria-describedby="threat-summary">
     <form method="dialog"><div class="eyebrow">REVISÃO NECESSÁRIA</div><h2 id="threat-title">Detecção encontrada</h2><p id="threat-summary"></p><div id="threat-items" class="threat-items"></div><div class="dialog-actions"><button id="threat-ignore-button" class="secondary" value="ignore">Ignorar por enquanto</button><button id="threat-quarantine-button" class="danger-button" type="button">Colocar selecionados em quarentena</button></div></form>
+  </dialog>
+  <dialog id="app-dialog" class="app-dialog" aria-labelledby="app-dialog-title" aria-describedby="app-dialog-message">
+    <form method="dialog" class="app-dialog-form">
+      <header class="app-dialog-header"><div><div class="eyebrow">ANTICYBERVIRUS</div><h2 id="app-dialog-title">Revisar ação</h2></div><button type="submit" value="cancel" class="icon-button" aria-label="Fechar diálogo">×</button></header>
+      <div class="app-dialog-body"><p id="app-dialog-message"></p></div>
+      <footer class="app-dialog-actions"><button id="app-dialog-cancel" type="submit" value="cancel" class="secondary">Cancelar</button><button id="app-dialog-accept" type="submit" value="accept" class="primary">Confirmar</button></footer>
+    </form>
   </dialog>
 </body>
 </html>

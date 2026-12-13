@@ -1,0 +1,39 @@
+# Atualizações
+
+## 0.8.0 — 13/12/2026
+
+### Interface
+
+- Painel único com atividade, progresso circular, mapa de espaço e histórico em gráficos clicáveis.
+- Um painel de detalhes substitui as abas permanentes de análise, limpeza, quarentena, ajustes e relatórios.
+- Categorias e pastas maiores permitem explorar arquivos sob demanda; o mapa sinaliza quando ficou anterior à última limpeza.
+- Confirmações internas com navegação por teclado, rolagem e botões acessíveis em janelas menores.
+- Seletores separados para arquivo e pasta, janela ajustada à área útil do monitor e perfil desktop próprio.
+
+### Operações e otimização
+
+- Histórico persistente das últimas 60 operações, com totais agrupados e exportação em JSON.
+- Limpeza executada pelo serviço, com reconexão do acompanhamento ao recarregar a interface.
+- Recuperação do último estado após interrupção, identificando itens sem confirmação e sem repetir exclusões automaticamente.
+- Limpeza por lotes de até dez arquivos com revalidação individual e parada cooperativa.
+- Revisão de arquivos sem alteração há 3, 6 ou 12 meses e TEMP com 7, 14 ou 30 dias, incluindo anos anteriores.
+- Busca, filtros, ordenação, escolha de subpasta pessoal e exceções persistentes pela opção “Manter”.
+- Inventário de programas tradicionais e da Store; observação opcional de execução, local e desligada por padrão.
+- Sugestões limitadas de arquivos semelhantes por nome/tamanho, sem afirmar conteúdo duplicado.
+
+### Análise e segurança
+
+- Motor estático 0.3.0: reutilização de resultados após conferir o SHA-256 do arquivo inteiro, considerando extensão, versão do motor e assinaturas.
+- Correção da cobertura parcial indevida e redução do falso positivo no código-fonte das regras.
+- Quarentena com permissões restritas, metadados autenticados por HMAC, chave protegida por DPAPI, registro de recuperação e restauração sem sobrescrita.
+- Validação da origem das chamadas IPC e controle de instância única da interface.
+- Atualização de `tar` para a série 8; removido o alerta alto observado, com 11 pacotes moderados ainda sinalizados na cadeia de desenvolvimento.
+
+### Distribuição e validação
+
+- Instalador por usuário para Windows x64, além do build portátil e do serviço.
+- 18 testes locais aprovados, incluindo API, interface, operações persistentes e quarentena.
+- Workflow Windows para testes e compilação do serviço.
+- Nova captura do painel e documentação dos recursos e limites.
+
+O instalador gerado localmente permanece sem assinatura digital de publicador. A versão continua experimental e não substitui o Microsoft Defender.

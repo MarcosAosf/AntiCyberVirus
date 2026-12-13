@@ -9,8 +9,43 @@ let cleanupCurrentScope = 'all';
 
 function setDot(id, good) { $(id).className = 'dot ' + (good ? 'good' : 'muted'); }
 function setView(name) {
+  const titles = { protection: 'Análise de arquivos', optimization: 'Espaço e limpeza', quarantine: 'Quarentena', history: 'Histórico e relatórios', tools: 'Ajustes e preferências' };
+  $('main-menu').open = false;
+  if (name === 'overview') { $('workspace-dialog').close(); return; }
+  if (!titles[name]) return;
   document.querySelectorAll('[data-view-panel]').forEach(panel => panel.classList.toggle('hidden', panel.dataset.viewPanel !== name));
-  document.querySelectorAll('[data-view]').forEach(button => button.classList.toggle('active', button.dataset.view === name));
+  $('workspace-title').textContent = titles[name];
+  if (!$('workspace-dialog').open) $('workspace-dialog').showModal();
+  $('workspace-dialog').querySelector('.workspace-content').scrollTop = 0;
+  if (name === 'history') void loadDashboard();
+}
+let dialogQueue = Promise.resolve();
+function showAppDialog(message, { title = 'Revisar ação', confirm = false, acceptLabel = 'Entendi', danger = false } = {}) {
+  const operation = dialogQueue.then(() => new Promise(resolve => {
+    const dialog = $('app-dialog');
+    const previousFocus = document.activeElement;
+    dialog.returnValue = '';
+    $('app-dialog-title').textContent = title;
+    $('app-dialog-message').textContent = message;
+    $('app-dialog-cancel').classList.toggle('hidden', !confirm);
+    $('app-dialog-accept').textContent = acceptLabel;
+    $('app-dialog-accept').className = danger ? 'danger-button' : 'primary';
+    dialog.addEventListener('close', () => {
+      const accepted = dialog.returnValue === 'accept';
+      if (previousFocus?.isConnected && !previousFocus.disabled) previousFocus.focus({ preventScroll: true });
+      resolve(accepted);
+    }, { once: true });
+    dialog.showModal();
+    (confirm ? $('app-dialog-cancel') : $('app-dialog-accept')).focus();
+  }));
+  dialogQueue = operation.catch(() => false);
+  return operation;
+}
+function askConfirmation(message, options = {}) { return showAppDialog(message, { title: 'Confirmar ação', confirm: true, acceptLabel: 'Confirmar', ...options }); }
+function showNotice(message) { return showAppDialog(message, { title: 'Confira esta informação' }); }
+
+function verdictLabel(verdict) {
+  return ({ suspicious: 'Suspeita heurística', detected: 'Detecção local', test_signature: 'Assinatura de teste', no_detection: 'Sem detecção' })[verdict] || 'Item para revisar';
 }
 function formatDate(value) {
   if (!value) return 'Sem data disponível';
@@ -45,7 +80,7 @@ function displayResult(report, title = 'Resultado da varredura') {
     if (report.findings_count.clamav !== undefined) lines.push('ClamAV: ' + report.findings_count.clamav + ' (' + (report.clamav?.status || 'sem resultado') + ')');
   }
   if (report.own_engine) lines.push(report.own_engine.name + ' ' + report.own_engine.version);
-  if (report.files_scanned === 1 && report.files?.[0]) lines.push('SHA-256: ' + report.files[0].sha256 + ' · veredito: ' + (report.files[0].own_engine?.verdict || 'sem classificação'));
+  if (report.files_scanned === 1 && report.files?.[0]) lines.push('SHA-256: ' + report.files[0].sha256 + ' · veredito: ' + verdictLabel(report.files[0].own_engine?.verdict));
   if (report.privacy) lines.push(report.privacy.file_content_uploaded ? 'Arquivo enviado para análise' : 'Análise local · nenhum envio');
   if (report.error) lines.push(report.error);
   $('result-summary').textContent = lines.join(' · ');
@@ -58,7 +93,7 @@ function displayResult(report, title = 'Resultado da varredura') {
     card.className = 'finding-card';
     const titleNode = document.createElement('strong');
     const heuristicReasons = (item.own_engine?.findings || []).filter(finding => finding.classification === 'suspicious').map(finding => finding.title);
-    titleNode.textContent = item.local_signature?.label || item.detections?.join(' · ') || heuristicReasons.join(' · ') || item.own_engine?.verdict || 'Detecção';
+    titleNode.textContent = item.local_signature?.label || item.detections?.join(' · ') || heuristicReasons.join(' · ') || verdictLabel(item.own_engine?.verdict);
     const pathNode = document.createElement('code');
     pathNode.textContent = item.path;
     card.append(titleNode, pathNode);
@@ -98,7 +133,7 @@ async function refreshStatus() {
 }
 
 async function pickPath(kind) {
-  if (!window.antiCyberVirus) { alert('O seletor está disponível no aplicativo desktop AntiCyberVirus.'); return null; }
+  if (!window.antiCyberVirus) { await showNotice('O seletor está disponível no aplicativo desktop AntiCyberVirus.'); return null; }
   return kind === 'file' ? window.antiCyberVirus.selectFile() : window.antiCyberVirus.selectTarget();
 }
 
@@ -120,7 +155,7 @@ function showThreatPrompt(scanId, report) {
     const detail = document.createElement('span');
     const name = document.createElement('strong');
     const heuristicReasons = (item.own_engine?.findings || []).filter(finding => finding.classification === 'suspicious').map(finding => finding.title);
-    name.textContent = item.local_signature?.label || item.detections?.join(' · ') || heuristicReasons.join(' · ') || item.own_engine?.verdict || 'Detecção';
+    name.textContent = item.local_signature?.label || item.detections?.join(' · ') || heuristicReasons.join(' · ') || verdictLabel(item.own_engine?.verdict);
     const filePath = document.createElement('code');
     filePath.textContent = item.path;
     detail.append(name, filePath);
@@ -129,7 +164,7 @@ function showThreatPrompt(scanId, report) {
   }
   const dialog = $('threat-dialog');
   $('threat-quarantine-button').dataset.scanId = scanId;
-  dialog.showModal();
+  if (!dialog.open) dialog.showModal();
 }
 
 async function runScan(body, button, title) {
@@ -141,6 +176,7 @@ async function runScan(body, button, title) {
   $('scan-progress').classList.remove('hidden');
   updateScanIndicator(null, 'Preparando arquivos…', 'Localizando arquivos para iniciar a análise.', true);
   try {
+    body = { ...body, incremental: $('use-incremental').checked };
     const response = await fetch('/api/scan', { method: 'POST', headers, body: JSON.stringify(body) });
     const started = await response.json();
     const joinedExisting = response.status === 409 && Boolean(started.id);
@@ -170,7 +206,7 @@ async function runScan(body, button, title) {
         const finalPercent = status.status === 'completed' ? 100 : (p.files_discovered ? Math.floor((p.files_scanned || 0) / p.files_discovered * 100) : null);
         updateScanIndicator(finalPercent, status.status === 'cancelled' ? 'Análise cancelada' : 'Análise concluída', (status.result.files_scanned || 0).toLocaleString('pt-BR') + ' arquivo(s) analisados.', !Number.isFinite(finalPercent));
         displayResult(status.result, title);
-        $('dashboard-scan-state').textContent = status.result.cancelled ? 'Análise cancelada' : (status.result.findings_count?.detected || 0) + ' detecção(ões) confirmada(s)';
+        $('dashboard-scan-state').textContent = status.result.cancelled ? 'Análise cancelada' : ((status.result.findings_count?.detected || 0) + (status.result.findings_count?.defender || 0) + (status.result.findings_count?.clamav || 0)) + ' achado(s) dos motores (pode haver sobreposição)';
         $('dashboard-scan-detail').textContent = (status.result.files_scanned || 0) + ' arquivos · ' + new Date().toLocaleString('pt-BR');
         if (status.status === 'completed') showThreatPrompt(scanId, status.result);
         break;
@@ -213,146 +249,241 @@ function appendText(parent, tag, text, className = '') {
   return node;
 }
 
+let cleanupJobId = null;
+let cleanupRemoving = false;
+let cleanupStopRequested = false;
+let cleanupPrograms = null;
+
+async function optimizationRequest(route, body) {
+  const response = await fetch(route, body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'Não foi possível concluir a operação.');
+  return data;
+}
+
+function visibleOptimizationItems(items) {
+  const search = $('cleanup-search').value.trim().toLocaleLowerCase('pt-BR');
+  const minimum = Math.max(0, Number($('cleanup-min-size').value) || 0) * 1024 * 1024;
+  const sort = $('cleanup-sort').value;
+  return items.filter(item => (!search || (item.name || item.path || '').toLocaleLowerCase('pt-BR').includes(search)) && (minimum === 0 || (item.bytes ?? 0) >= minimum)).sort((a, b) => sort === 'name' ? (a.name || a.path).localeCompare(b.name || b.path) : sort === 'age' ? (a.mtimeMs ?? (Date.parse(a.lastUsedAt) || Infinity)) - (b.mtimeMs ?? (Date.parse(b.lastUsedAt) || Infinity)) : (b.bytes ?? -1) - (a.bytes ?? -1));
+}
+
+async function keepOptimizationItem(item, program = false) {
+  try {
+    await optimizationRequest('/api/optimization/preferences', { ignore: item.key });
+    if (program) cleanupPrograms.items = cleanupPrograms.items.filter(other => other.key !== item.key);
+    else cleanupCandidates = cleanupCandidates.filter(other => other.key !== item.key);
+    renderCleanupCandidates(); renderPrograms();
+  } catch (error) { $('cleanup-status').textContent = error.message; }
+}
+
+function addItemButton(parent, label, action) {
+  const button = document.createElement('button'); button.className = 'secondary'; button.textContent = label;
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try { await action(); } catch (error) { $('cleanup-status').textContent = error.message; }
+    finally { button.disabled = false; }
+  });
+  parent.append(button);
+}
+
 function renderCleanupCandidates() {
-  const list = $('cleanup-list');
-  list.replaceChildren();
-  if (!cleanupCandidates.length) {
-    appendText(list, 'p', cleanupCurrentScope === 'temporary' ? 'Nenhum item temporário com pelo menos 7 dias foi encontrado.' : 'Nenhum arquivo com data válida deste ano e pelo menos 180 dias foi encontrado.', 'empty-state');
-    $('cleanup-toolbar').classList.add('hidden');
-    return;
-  }
-  $('cleanup-toolbar').classList.remove('hidden');
-  for (const item of cleanupCandidates) {
-    const card = document.createElement('article');
-    card.className = 'program-item cleanup-item';
-    const check = document.createElement('input');
-    check.type = 'checkbox';
-    check.className = 'cleanup-item-check';
-    check.dataset.id = item.id;
-    check.setAttribute('aria-label', 'Selecionar ' + item.path);
-    check.addEventListener('change', updateCleanupSelection);
-    const info = document.createElement('div');
-    appendText(info, 'strong', item.category + ' · ' + formatBytes(item.bytes));
-    appendText(info, 'small', 'Alterado em ' + formatDate(item.modifiedAt) + ' · ' + item.ageDays + ' dia(s) sem alteração');
-    appendText(info, 'code', item.path);
-    card.append(check, info);
-    list.append(card);
+  const list = $('cleanup-list'); list.replaceChildren();
+  $('file-review-count').textContent = cleanupCandidates.length + ' arquivo(s)';
+  const visible = visibleOptimizationItems(cleanupCandidates).filter(item => (!spaceCategoryFilter || item.contentCategory === spaceCategoryFilter) && (!spaceFolderFilter || insideSpaceFolder(item.path, spaceFolderFilter)));
+  $('cleanup-toolbar').classList.toggle('hidden', !visible.length);
+  if (!visible.length) appendText(list, 'p', 'Nenhum arquivo corresponde aos critérios. Itens mantidos ficam fora das sugestões.', 'empty-state');
+  for (const temporary of [true, false]) {
+    const group = visible.filter(item => item.temporary === temporary);
+    if (group.length) appendText(list, 'h3', temporary ? 'Temporários' : 'Arquivos pessoais · uso desconhecido');
+    for (const item of group) {
+      const card = document.createElement('article'); card.className = 'program-item cleanup-item';
+      const check = document.createElement('input'); check.type = 'checkbox'; check.className = 'cleanup-item-check'; check.dataset.id = item.id;
+      check.setAttribute('aria-label', 'Selecionar ' + item.path); check.addEventListener('change', updateCleanupSelection);
+      const info = document.createElement('div');
+      appendText(info, 'strong', item.category + ' · ' + formatBytes(item.bytes));
+      appendText(info, 'small', 'Alterado em ' + formatDate(item.modifiedAt) + ' · ' + item.ageDays + ' dias sem alteração');
+      appendText(info, 'p', item.reason); appendText(info, 'code', item.path);
+      const actions = document.createElement('div'); actions.className = 'item-actions';
+      addItemButton(actions, 'Manter', () => keepOptimizationItem(item));
+      if (window.antiCyberVirus?.showItem) addItemButton(actions, 'Abrir localização', () => window.antiCyberVirus.showItem(item.path));
+      card.append(check, info, actions); list.append(card);
+    }
   }
   updateCleanupSelection();
 }
 
+function renderPrograms() {
+  const list = $('programs-list'); list.replaceChildren();
+  $('program-review-count').textContent = cleanupPrograms ? cleanupPrograms.items.filter(item => !item.protected).length + ' programa(s)' : 'Abrir inventário';
+  if (!cleanupPrograms) { appendText(list, 'p', 'Clique em “Revisar programas” para listar os aplicativos.', 'empty-state'); return; }
+  const protectedCount = cleanupPrograms.items.filter(item => item.protected).length;
+  const cutoff = new Date(); const day = cutoff.getDate(); cutoff.setDate(1); cutoff.setMonth(cutoff.getMonth() - Number($('cleanup-months').value)); cutoff.setDate(Math.min(day, new Date(cutoff.getFullYear(), cutoff.getMonth()+1, 0).getDate()));
+  const oldOnly = $('programs-old-only').checked;
+  const items = visibleOptimizationItems(cleanupPrograms.items.filter(item => !item.protected && (!oldOnly || (item.lastUsedAt && Date.parse(item.lastUsedAt) < cutoff.getTime()))));
+  $('programs-status').textContent = cleanupPrograms.usageCoverage + ' ' + cleanupPrograms.portableCoverage + ' ' + protectedCount + ' componentes fora das sugestões. ' + (cleanupPrograms.warnings || []).join(' ');
+  if (!items.length) appendText(list, 'p', oldOnly ? 'Nenhum programa com observação antiga suficiente. Uso desconhecido não significa desuso.' : 'Nenhum aplicativo corresponde aos filtros.', 'empty-state');
+  for (const item of items) {
+    const card = document.createElement('article'); card.className = 'program-item';
+    const info = document.createElement('div');
+    appendText(info, 'strong', item.name + ' · ' + (item.bytes === null ? 'Tamanho desconhecido' : formatBytes(item.bytes) + ' estimados'));
+    appendText(info, 'small', item.publisher + ' · ' + item.version);
+    appendText(info, 'p', item.lastUsedAt ? 'Última execução observada: ' + formatDate(item.lastUsedAt) + '. ' + item.reason : 'Uso desconhecido. ' + item.reason);
+    const actions = document.createElement('div'); actions.className = 'item-actions';
+    addItemButton(actions, 'Manter', () => keepOptimizationItem(item, true));
+    addItemButton(actions, 'Revisar desinstalação', async () => {
+      if (!window.antiCyberVirus) throw new Error('Abra Configurações → Aplicativos → Aplicativos instalados no Windows.');
+      await window.antiCyberVirus.openAppsSettings();
+    });
+    card.append(info, actions); list.append(card);
+  }
+}
+
 function updateCleanupSelection() {
   const checks = [...document.querySelectorAll('.cleanup-item-check')];
-  const selected = checks.filter(check => check.checked).length;
-  $('cleanup-select-all').checked = checks.length > 0 && selected === checks.length;
-  $('cleanup-trash-button').disabled = selected === 0 || selected > 100;
-  $('cleanup-trash-button').textContent = selected > 100 ? 'Selecione até 100 itens por vez' : selected ? 'Enviar ' + selected + ' item(ns) à Lixeira' : 'Enviar selecionados à Lixeira';
+  const selected = checks.filter(check => check.checked);
+  $('cleanup-select-all').checked = checks.length > 0 && selected.length === checks.length;
+  $('cleanup-select-all').indeterminate = selected.length > 0 && selected.length < checks.length;
+  $('cleanup-trash-button').disabled = selected.length === 0 || !cleanupReportId;
+  const ids = new Set(selected.map(check => check.dataset.id));
+  const bytes = cleanupCandidates.filter(item => ids.has(item.id)).reduce((sum, item) => sum + item.bytes, 0);
+  $('cleanup-trash-button').textContent = selected.length ? 'Enviar ' + selected.length + ' item(ns) (' + formatBytes(bytes) + ') à Lixeira' : 'Enviar selecionados à Lixeira';
+}
+
+function cleanupDuration(seconds) {
+  if (seconds < 60) return seconds + ' s';
+  const minutes = Math.floor(seconds / 60);
+  return minutes + ' min ' + (seconds % 60) + ' s';
+}
+
+function updateCleanupProgress({ total, moved, failed, startedAt, state = 'running' }) {
+  const processed = Math.min(total, moved.length + failed.length);
+  const pending = Math.max(0, total - processed);
+  const percent = total ? Math.floor(processed / total * 1000) / 10 : 0;
+  const elapsed = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+  const active = state === 'running' || state === 'stopping';
+  const title = state === 'stopping' ? 'Parando após o lote atual…' : state === 'stopped' ? 'Limpeza interrompida · progresso preservado' : state === 'error' ? 'Limpeza interrompida · confira os detalhes' : state === 'completed' ? (failed.length ? 'Concluída com falhas · revise os resultados' : 'Limpeza concluída') : 'Aguardando o Windows · lote de até 10 arquivos';
+  $('cleanup-live-progress').classList.remove('hidden');
+  $('cleanup-live-progress').classList.toggle('is-active', active);
+  const ring = $('cleanup-progress-ring');
+  ring.style.setProperty('--cleanup-success-angle', (total ? moved.length / total * 360 : 0) + 'deg');
+  ring.style.setProperty('--cleanup-total-angle', (total ? processed / total * 360 : 0) + 'deg');
+  ring.setAttribute('aria-valuenow', String(percent));
+  ring.setAttribute('aria-valuetext', percent.toLocaleString('pt-BR') + '% · ' + processed + ' de ' + total + ' processados · ' + moved.length + ' enviados à Lixeira · ' + failed.length + ' falhas');
+  $('cleanup-progress-percent').textContent = percent.toLocaleString('pt-BR') + '%';
+  $('cleanup-live-state').textContent = title;
+  $('cleanup-live-count').textContent = processed.toLocaleString('pt-BR') + ' de ' + total.toLocaleString('pt-BR') + ' arquivos processados';
+  $('cleanup-moved-count').textContent = moved.length;
+  $('cleanup-failed-count').textContent = failed.length;
+  $('cleanup-pending-count').textContent = pending;
+  const eta = active && processed && pending ? ' · restante estimado: ' + cleanupDuration(Math.ceil(elapsed / processed * pending)) : '';
+  $('cleanup-live-time').textContent = 'Tempo decorrido: ' + cleanupDuration(elapsed) + eta;
+  $('cleanup-live-bytes').textContent = formatBytes(moved.reduce((sum, item) => sum + (item.bytes || 0), 0)) + ' enviados à Lixeira';
+  const results = $('cleanup-live-results');
+  const key = moved.length + ':' + failed.length;
+  if (results.dataset.counts !== key) {
+    results.dataset.counts = key; results.replaceChildren();
+    const recent = [...moved.slice(-5).map(item => ({ path: item.path, outcome: 'Enviado à Lixeira' })), ...failed.slice(-5).map(item => ({ path: item.path || item.id, outcome: item.uncertain ? 'Resultado sem confirmação: ' + item.error : 'Falha: ' + item.error }))];
+    for (const item of recent) appendText(results, 'li', item.outcome + ' · ' + item.path);
+    if (!recent.length) appendText(results, 'li', 'Aguardando o primeiro resultado do Windows.');
+  }
+  $('dashboard-cleanup-count').textContent = percent.toLocaleString('pt-BR') + '% · ' + processed + ' de ' + total + ' processados';
+  $('dashboard-cleanup-detail').textContent = moved.length + ' na Lixeira · ' + failed.length + ' falhas · ' + pending + ' pendentes';
+  $('dashboard-cleanup-progress').classList.remove('hidden');
+  const bar = $('dashboard-cleanup-progress').querySelector('span');
+  bar.style.animation = 'none'; bar.style.width = percent + '%';
 }
 
 async function loadCleanupCandidates(scope = 'all') {
-  const buttons = [$('cleanup-scan-button'), $('cleanup-temp-button'), $('dashboard-temp-button')].filter(Boolean);
-  const activeButton = scope === 'temporary' ? $('cleanup-temp-button') : $('cleanup-scan-button');
+  const buttons = ['cleanup-all-button','cleanup-scan-button','cleanup-temp-button','cleanup-programs-button','dashboard-temp-button'].map($);
   buttons.forEach(button => { button.disabled = true; });
-  activeButton.textContent = scope === 'temporary' ? 'Analisando temporários…' : 'Analisando arquivos…';
-  cleanupCurrentScope = scope;
-  $('cleanup-progress').classList.remove('hidden');
+  $('cleanup-live-progress').classList.add('hidden');
+  cleanupCurrentScope = scope; cleanupReportId = null; cleanupCandidates = []; cleanupPrograms = null;
+  renderCleanupCandidates(); renderPrograms();
+  $('cleanup-progress').classList.remove('hidden'); $('cleanup-cancel-button').classList.remove('hidden');
   $('cleanup-progress-label').classList.remove('hidden');
-  $('cleanup-progress-label').textContent = scope === 'temporary' ? 'Analisando a pasta TEMP do usuário…' : 'Analisando pastas pessoais por arquivos com data válida deste ano…';
-  $('dashboard-cleanup-progress').classList.remove('hidden');
-  $('dashboard-cleanup-progress-label').classList.remove('hidden');
-  $('dashboard-cleanup-progress-label').textContent = 'Analisando arquivos…';
-  $('dashboard-cleanup-count').closest('.dashboard-card').classList.add('is-cleaning');
-  $('cleanup-status').textContent = 'A análise é somente leitura; você confirma antes de enviar à Lixeira.';
-  $('cleanup-toolbar').classList.add('hidden');
-  $('cleanup-list').replaceChildren();
+  $('cleanup-status').textContent = 'Analisando. Nenhum arquivo será removido nesta etapa.';
   try {
-    const response = await fetch('/api/cleanup/scan', { method: 'POST', headers, body: JSON.stringify({ scope }) });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Não foi possível analisar as pastas.');
-    cleanupReportId = data.id;
-    cleanupCandidates = Array.isArray(data.candidates) ? data.candidates : [];
-    const roots = Array.isArray(data.roots) ? data.roots.length : 0;
-    $('cleanup-status').textContent = cleanupCandidates.length + ' item(ns) para revisar · ' + (data.visited || 0) + ' itens verificados · ' + roots + ' pasta(s) examinadas · data mínima: ' + data.startYear + ' · ' + data.minimumAgeDays + ' dia(s)' + (data.omitted ? ' · lista limitada; ' + data.omitted + ' não exibidos' : '.') ;
-    $('dashboard-cleanup-count').textContent = cleanupCandidates.length + ' item(ns) para revisar';
-    $('dashboard-cleanup-detail').textContent = (data.visited || 0) + ' itens verificados · ' + (scope === 'temporary' ? 'TEMP do usuário · mínimo 7 dias' : 'mínimo 180 dias · datas anteriores a ' + data.startYear + ' ignoradas');
-    renderCleanupCandidates();
-    return data;
-  } catch (error) {
-    $('cleanup-status').textContent = error.message;
-    $('dashboard-cleanup-count').textContent = 'Análise não concluída';
-    return null;
-  } finally {
-    buttons.forEach(button => { button.disabled = false; });
-    $('cleanup-scan-button').textContent = 'Analisar arquivos antigos';
-    $('cleanup-temp-button').innerHTML = 'Otimizar arquivos temporários <span>↗</span>';
-    $('dashboard-temp-button').textContent = 'Otimizar arquivos temporários';
-    $('cleanup-progress').classList.add('hidden');
-    $('cleanup-progress-label').classList.add('hidden');
-    $('dashboard-cleanup-progress').classList.add('hidden');
-    $('dashboard-cleanup-progress-label').classList.add('hidden');
-    $('dashboard-cleanup-count').closest('.dashboard-card').classList.remove('is-cleaning');
-  }
-}
-
-async function moveCleanupIdsToTrash(ids, { confirmAction = true } = {}) {
-  if (!ids.length || !cleanupReportId) return;
-  const bytes = cleanupCandidates.filter(item => ids.includes(item.id)).reduce((sum, item) => sum + item.bytes, 0);
-  if (confirmAction && !confirm('Enviar ' + ids.length + ' item(ns) (' + formatBytes(bytes) + ') para a Lixeira do Windows? Você poderá restaurá-los pela Lixeira antes de esvaziá-la.')) return;
-  const buttons = [$('cleanup-trash-button'), $('cleanup-temp-button'), $('cleanup-scan-button'), $('dashboard-temp-button')].filter(Boolean);
-  buttons.forEach(button => { button.disabled = true; });
-  $('cleanup-progress').classList.remove('hidden');
-  $('cleanup-progress-label').classList.remove('hidden');
-  $('dashboard-cleanup-progress').classList.remove('hidden');
-  $('dashboard-cleanup-progress-label').classList.remove('hidden');
-  $('dashboard-cleanup-count').closest('.dashboard-card').classList.add('is-cleaning');
-  $('cleanup-trash-button').textContent = 'Limpando…';
-  const moved = [];
-  const failed = [];
-  try {
-    for (let index = 0; index < ids.length; index += 100) {
-      const batch = ids.slice(index, index + 100);
-      const progressText = (cleanupCurrentScope === 'temporary' ? 'Limpando arquivos temporários… ' : 'Limpando itens selecionados… ') + Math.min(index + batch.length, ids.length) + ' de ' + ids.length;
-      $('cleanup-progress-label').textContent = progressText;
-      $('dashboard-cleanup-progress-label').textContent = progressText;
-      const response = await fetch('/api/cleanup/trash', { method: 'POST', headers, body: JSON.stringify({ scanId: cleanupReportId, ids: batch, confirmed: true }) });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Não foi possível enviar os itens à Lixeira.');
-      moved.push(...(data.moved || []));
-      failed.push(...(data.failed || []));
+    const started = await optimizationRequest('/api/cleanup/scan', { scope, months: Number($('cleanup-months').value), tempDays: Number($('cleanup-days').value), directory: $('cleanup-directory').value.trim() || undefined });
+    cleanupJobId = started.id;
+    while (cleanupJobId) {
+      const job = await optimizationRequest('/api/cleanup/status?id=' + encodeURIComponent(cleanupJobId));
+      $('cleanup-progress-label').textContent = (job.progress.visited || 0).toLocaleString('pt-BR') + ' itens examinados · ' + (job.progress.candidates || 0) + ' candidatos · ' + (job.progress.currentPath || 'Preparando…');
+      if (job.status === 'failed') throw new Error(job.error || 'A análise falhou.');
+      if (job.status === 'cancelled') { $('cleanup-status').textContent = 'Análise cancelada. Nenhum arquivo foi removido.'; break; }
+      if (job.status === 'completed') {
+        const data = job.result; cleanupReportId = data.id; cleanupCandidates = data.candidates; cleanupPrograms = data.programs || null;
+        const warnings = [data.limitReached ? 'Limite de análise atingido.' : '', data.omitted ? data.omitted + ' candidatos fora do limite de exibição.' : '', data.accessErrors ? data.accessErrors + ' itens sem acesso.' : '', data.invalidDates ? data.invalidDates + ' datas inválidas ignoradas.' : '', data.programWarning || ''].filter(Boolean);
+        $('cleanup-status').textContent = cleanupCandidates.length + ' arquivo(s) e ' + (cleanupPrograms?.items.filter(item => !item.protected).length || 0) + ' programa(s) para revisar. ' + warnings.join(' ');
+        $('dashboard-cleanup-count').textContent = cleanupCandidates.length + ' arquivo(s) para revisar';
+        $('dashboard-cleanup-detail').textContent = 'Análise concluída · temporários e arquivos pessoais exigem seleção.';
+        $('file-review-group').open = scope !== 'programs'; $('program-review-group').open = scope === 'programs';
+        if (data.space) renderSpaceMap(data.space);
+        renderCleanupCandidates(); renderPrograms(); void loadDashboard(); break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 400));
     }
-    const movedIds = new Set(moved.map(item => item.id));
-    cleanupCandidates = cleanupCandidates.filter(item => !movedIds.has(item.id));
-    $('cleanup-status').textContent = moved.length + ' item(ns) enviado(s) à Lixeira.' + (failed.length ? ' ' + failed.length + ' não foram movidos; confira os detalhes e faça uma nova análise.' : '');
-    renderCleanupCandidates();
-    $('dashboard-cleanup-count').textContent = cleanupCandidates.length + ' item(ns) restantes para revisar';
-    $('dashboard-cleanup-detail').textContent = moved.length ? 'Limpeza concluída · itens enviados à Lixeira do Windows.' : 'Nenhum item foi movido.';
-    return { moved, failed };
-  } catch (error) {
-    $('cleanup-status').textContent = error.message;
-    updateCleanupSelection();
-    return { moved, failed, error: error.message };
-  } finally {
-    buttons.forEach(button => { button.disabled = false; });
-    $('cleanup-trash-button').textContent = 'Enviar selecionados à Lixeira';
-    $('cleanup-progress').classList.add('hidden');
-    $('cleanup-progress-label').classList.add('hidden');
-    $('dashboard-cleanup-progress').classList.add('hidden');
-    $('dashboard-cleanup-progress-label').classList.add('hidden');
-    $('dashboard-cleanup-count').closest('.dashboard-card').classList.remove('is-cleaning');
+  } catch (error) { $('cleanup-status').textContent = error.message; }
+  finally {
+    cleanupJobId = null; buttons.forEach(button => { button.disabled = false; });
+    $('cleanup-progress').classList.add('hidden'); $('cleanup-cancel-button').classList.add('hidden'); $('cleanup-progress-label').classList.add('hidden');
   }
 }
 
-async function moveSelectedCleanupToTrash() {
-  const ids = [...document.querySelectorAll('.cleanup-item-check:checked')].map(check => check.dataset.id);
-  await moveCleanupIdsToTrash(ids);
+let observingCleanupId = null;
+async function moveCleanupIdsToTrash(ids) {
+  ids = [...new Set(ids)];
+  if (!ids.length || !cleanupReportId || cleanupRemoving) return;
+  const bytes = cleanupCandidates.filter(item => ids.includes(item.id)).reduce((sum, item) => sum + item.bytes, 0);
+  if (!(await askConfirmation('Enviar ' + ids.length + ' arquivo(s), ' + formatBytes(bytes) + ', à Lixeira?\n\nEm pastas sincronizadas, a remoção pode se propagar para a nuvem. O espaço pode continuar ocupado até esvaziar a Lixeira.', { title: 'Revisar limpeza', acceptLabel: 'Enviar à Lixeira', danger: true }))) return;
+  try {
+    const operation = await optimizationRequest('/api/cleanup/start', { scanId: cleanupReportId, ids, confirmed: true });
+    await followCleanupOperation(operation.id);
+  } catch (error) { $('cleanup-status').textContent = error.message; }
 }
+async function followCleanupOperation(id) {
+  if (observingCleanupId) return;
+  observingCleanupId = id; cleanupRemoving = true; cleanupStopRequested = false;
+  const controls = [...document.querySelectorAll('#cleanup-list button, #cleanup-list input, #cleanup-toolbar input, .optimization-controls input, .optimization-controls select')];
+  const buttons = ['cleanup-all-button','cleanup-scan-button','cleanup-temp-button','cleanup-programs-button','cleanup-trash-button','dashboard-temp-button'].map($);
+  [...controls, ...buttons].forEach(button => { button.disabled = true; });
+  $('cleanup-cancel-button').classList.remove('hidden'); $('cleanup-cancel-button').textContent = 'Parar após o lote atual';
+  try {
+    while (true) {
+      const operation = await optimizationRequest('/api/operations/item?id=' + encodeURIComponent(id));
+      const { moved = [], failed = [] } = operation.outcome || {};
+      const state = operation.status === 'running' ? (cleanupStopRequested ? 'stopping' : 'running') : operation.status === 'completed' ? 'completed' : operation.status === 'cancelled' ? 'stopped' : 'error';
+      updateCleanupProgress({ total: operation.progress.total || 0, moved, failed, startedAt: Date.parse(operation.startedAt), state });
+      $('cleanup-status').textContent = (moved.length + failed.length) + ' de ' + (operation.progress.total || 0) + ' processados · ' + moved.length + ' enviados à Lixeira · ' + failed.length + ' falhas.' + (cleanupStopRequested ? ' Parando após o lote atual…' : '');
+      const removed = new Set([...moved, ...failed.filter(item => item.uncertain)].map(item => item.id));
+      cleanupCandidates = cleanupCandidates.filter(item => !removed.has(item.id));
+      if (operation.status !== 'running') {
+        $('cleanup-status').textContent = (operation.status === 'cancelled' ? 'Limpeza interrompida após o lote atual. ' : '') + moved.length + ' itens enviados à Lixeira; ' + failed.length + ' falhas. ' + (operation.error || operation.recoveryMessage || '');
+        if (failed.length) appendText($('cleanup-status'), 'p', failed.slice(0, 10).map(item => (item.path || '') + ': ' + item.error).join(' · '));
+        break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 600));
+    }
+  } catch { $('cleanup-status').textContent = 'A conexão foi interrompida. Os resultados ficam no histórico do serviço. Reabra o acompanhamento para consultar a operação antes de tentar novamente.'; }
+  finally {
+    observingCleanupId = null; cleanupRemoving = false;
+    $('cleanup-cancel-button').classList.add('hidden'); $('cleanup-cancel-button').textContent = 'Cancelar';
+    [...controls, ...buttons].forEach(button => { button.disabled = false; });
+    renderCleanupCandidates(); await loadOptimizationPreferences(); void loadDashboard();
+  }
+}
+async function moveSelectedCleanupToTrash() { await moveCleanupIdsToTrash([...document.querySelectorAll('.cleanup-item-check:checked')].map(check => check.dataset.id)); }
+async function optimizeTemporaryFiles() { setView('optimization'); await loadCleanupCandidates('temporary'); }
 
-async function optimizeTemporaryFiles() {
-  setView('optimization');
-  const report = await loadCleanupCandidates('temporary');
-  const items = report?.candidates || [];
-  if (!items.length) return;
-  await moveCleanupIdsToTrash(items.map(item => item.id), { confirmAction: true });
+async function loadOptimizationPreferences() {
+  try {
+    const preferences = await optimizationRequest('/api/optimization/preferences');
+    $('observe-programs').checked = preferences.observation.enabled;
+    $('observation-status').textContent = (preferences.observation.enabled ? 'Observação ativada' : 'Observação desativada') + (preferences.observation.since ? ' · histórico iniciado em ' + formatDate(preferences.observation.since) : '') + (preferences.observation.lastSampleAt ? ' · última amostra em ' + formatDate(preferences.observation.lastSampleAt) : '') + (preferences.observation.error ? ' · ' + preferences.observation.error : '');
+    const list = $('cleanup-history'); list.replaceChildren();
+    if (!preferences.history.length) appendText(list, 'p', 'Nenhuma limpeza registrada.', 'empty-state');
+    for (const entry of preferences.history) appendText(list, 'p', formatDate(entry.at) + ' · ' + entry.moved + ' itens / ' + formatBytes(entry.bytes) + ' enviados à Lixeira · ' + entry.failed + ' falhas', 'hint');
+  } catch (error) { $('observation-status').textContent = error.message; }
 }
 
 async function loadQuarantine() {
@@ -374,14 +505,22 @@ async function loadQuarantine() {
       if (item.present) {
         const restore = document.createElement('button');
         restore.className = 'secondary';
-        restore.textContent = 'Restaurar';
+        restore.textContent = item.legacy ? 'Restaurar em…' : 'Restaurar';
         restore.addEventListener('click', async () => {
-          if (!confirm('Restaurar este arquivo ao caminho original? Faça isso somente se considerar a detecção um falso positivo.')) return;
+          if (!(await askConfirmation('Restaurar este arquivo ao caminho original? Faça isso somente se considerar a detecção um falso positivo.', { title: 'Restaurar arquivo?', acceptLabel: 'Restaurar' }))) return;
+          let destination;
+          if (item.legacy) {
+            if (!window.antiCyberVirus?.selectRestoreDestination) { await showNotice('Use a versão desktop para escolher onde restaurar este item antigo.'); return; }
+            destination = await window.antiCyberVirus.selectRestoreDestination(item.originalPath); if (!destination) return;
+          }
           restore.disabled = true;
-          const result = await fetch('/api/quarantine/restore', { method: 'POST', headers, body: JSON.stringify({ id: item.id }) });
-          const body = await result.json();
-          if (!result.ok) alert(body.error || 'A restauração falhou.');
-          await loadQuarantine();
+          try {
+            const result = await fetch('/api/quarantine/restore', { method: 'POST', headers, body: JSON.stringify({ id: item.id, destination }) });
+            const body = await result.json();
+            if (!result.ok) await showNotice(body.error || 'A restauração falhou.');
+            await loadQuarantine();
+          } catch { await showNotice('Não foi possível confirmar a restauração. Atualize a quarentena antes de tentar novamente.'); }
+          finally { restore.disabled = false; }
         });
         card.append(restore);
       } else appendText(card, 'small', 'A amostra não foi encontrada no armazenamento local.');
@@ -396,6 +535,10 @@ $('dashboard-temp-button').addEventListener('click', optimizeTemporaryFiles);
 $('select-target-button').addEventListener('click', async () => {
   try { const selected = await pickPath('target'); if (selected) $('target').value = selected; }
   catch (error) { displayResult({ result: 'partial', error: error.message }, 'Falha ao selecionar caminho'); }
+});
+$('select-scan-file-button').addEventListener('click', async () => {
+  try { const selected = await pickPath('file'); if (selected) $('target').value = selected; }
+  catch (error) { displayResult({ result: 'partial', error: error.message }, 'Falha ao selecionar arquivo'); }
 });
 $('select-file-button').addEventListener('click', async () => {
   try { const selected = await pickPath('file'); if (selected) $('file-target').value = selected; }
@@ -430,24 +573,30 @@ $('scan-cancel-button').addEventListener('click', async () => {
   } finally { $('scan-cancel-button').disabled = false; }
 });
 $('threat-quarantine-button').addEventListener('click', async () => {
-  const selected = [...$('threat-items').querySelectorAll('input[type=checkbox]:checked')];
+  const selected = [...$('threat-items').querySelectorAll('input[type=checkbox]:checked:not(:disabled)')];
   if (!selected.length) { $('threat-summary').textContent = 'Selecione pelo menos um arquivo.'; return; }
   const button = $('threat-quarantine-button');
-  button.disabled = true;
-  button.textContent = 'Verificando e movendo…';
+  button.disabled = true; button.textContent = 'Verificando e movendo…';
   const errors = [];
-  for (const check of selected) {
-    const response = await fetch('/api/quarantine', { method: 'POST', headers, body: JSON.stringify({ scanId: button.dataset.scanId, path: check.dataset.path, sha256: check.dataset.sha256 }) });
-    const result = await response.json();
-    if (!response.ok) errors.push(result.error || check.dataset.path);
-  }
-  button.disabled = false;
-  button.textContent = 'Colocar selecionados em quarentena';
-  $('threat-dialog').close();
-  if (errors.length) alert('Alguns arquivos não foram movidos:\n' + errors.join('\n'));
-  await loadQuarantine();
+  let moved = 0;
+  try {
+    for (const check of selected) {
+      try {
+        const response = await fetch('/api/quarantine', { method: 'POST', headers, body: JSON.stringify({ scanId: button.dataset.scanId, path: check.dataset.path, sha256: check.dataset.sha256 }) });
+        const result = await response.json();
+        if (!response.ok) { errors.push(result.error || check.dataset.path); continue; }
+        moved++; check.checked = false; check.disabled = true;
+        appendText(check.parentElement, 'small', 'Enviado à quarentena');
+      } catch { errors.push('A conexão foi interrompida. Confira a quarentena antes de tentar novamente.'); break; }
+    }
+    if (errors.length) $('threat-summary').textContent = moved + ' item(ns) movido(s). Confira os demais: ' + errors.join(' · ');
+    else $('threat-dialog').close();
+    await loadQuarantine();
+  } finally { button.disabled = false; button.textContent = 'Colocar selecionados em quarentena'; }
 });
-$('cleanup-scan-button').addEventListener('click', () => loadCleanupCandidates('all'));
+$('cleanup-scan-button').addEventListener('click', () => loadCleanupCandidates('files'));
+$('cleanup-all-button').addEventListener('click', () => loadCleanupCandidates('all'));
+$('cleanup-programs-button').addEventListener('click', () => loadCleanupCandidates('programs'));
 $('cleanup-temp-button').addEventListener('click', optimizeTemporaryFiles);
 $('cleanup-select-all').addEventListener('change', () => {
   document.querySelectorAll('.cleanup-item-check').forEach(check => { check.checked = $('cleanup-select-all').checked; });
@@ -466,3 +615,48 @@ $('file-scan-button').addEventListener('click', () => {
 $('file-target').addEventListener('keydown', event => { if (event.key === 'Enter') $('file-scan-button').click(); });
 $('target').addEventListener('keydown', event => { if (event.key === 'Enter') $('scan-button').click(); });
 refreshStatus();
+
+$('cleanup-cancel-button').addEventListener('click', async () => {
+  if (cleanupRemoving && observingCleanupId) {
+    cleanupStopRequested = true;
+    try { await optimizationRequest('/api/operations/cancel', { id: observingCleanupId }); } catch (error) { $('cleanup-status').textContent = error.message; }
+    return;
+  }
+  if (!cleanupJobId) return;
+  try { await optimizationRequest('/api/cleanup/cancel', { id: cleanupJobId }); } catch (error) { $('cleanup-status').textContent = error.message; }
+});
+for (const id of ['cleanup-search','cleanup-min-size','cleanup-sort','programs-old-only','cleanup-months']) $(id).addEventListener('input', () => { renderCleanupCandidates(); renderPrograms(); });
+$('cleanup-select-folder').addEventListener('click', async () => {
+  try {
+    if (!window.antiCyberVirus?.selectCleanupFolder) throw new Error('Digite o caminho de uma pasta pessoal ou use a versão desktop.');
+    const folder = await window.antiCyberVirus.selectCleanupFolder(); if (folder) $('cleanup-directory').value = folder;
+  } catch (error) { $('cleanup-status').textContent = error.message; }
+});
+$('reset-kept').addEventListener('click', async () => {
+  if (!(await askConfirmation('Voltar a sugerir todos os itens marcados como Manter?'))) return;
+  try { await optimizationRequest('/api/optimization/preferences', { reset: true }); $('cleanup-status').textContent = 'Exceções removidas. Faça uma nova análise.'; } catch (error) { $('cleanup-status').textContent = error.message; }
+});
+$('observe-programs').addEventListener('change', async () => {
+  try { await optimizationRequest('/api/optimization/preferences', { observe: $('observe-programs').checked }); } catch (error) { $('observation-status').textContent = error.message; }
+  await loadOptimizationPreferences();
+});
+$('clear-observation').addEventListener('click', async () => {
+  if (!(await askConfirmation('Apagar o histórico local de execução e desativar a observação?'))) return;
+  try { await optimizationRequest('/api/optimization/preferences', { clearObservation: true }); cleanupPrograms = null; renderPrograms(); await loadOptimizationPreferences(); } catch (error) { $('observation-status').textContent = error.message; }
+});
+$('open-storage').addEventListener('click', async () => {
+  try { if (window.antiCyberVirus?.openStorageSettings) await window.antiCyberVirus.openStorageSettings(); else $('cleanup-status').textContent = 'Abra Configurações → Sistema → Armazenamento no Windows.'; } catch (error) { $('cleanup-status').textContent = error.message; }
+});
+loadOptimizationPreferences();
+
+for (const button of document.querySelectorAll('[data-setting]')) button.addEventListener('click', async () => {
+  button.disabled = true;
+  try {
+    if (!window.antiCyberVirus?.openWindowsSettings) throw new Error('Abra a versão desktop para acessar esta página do Windows.');
+    await window.antiCyberVirus.openWindowsSettings(button.dataset.setting);
+    $('tools-status').textContent = 'A página foi solicitada ao Windows. Confira as opções disponíveis na janela de Configurações.';
+  } catch (error) { $('tools-status').textContent = error.message; }
+  finally { button.disabled = false; }
+});
+
+$('workspace-close').addEventListener('click', () => $('workspace-dialog').close());
