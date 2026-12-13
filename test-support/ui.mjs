@@ -9,7 +9,7 @@ export async function launchFixture(t) {
   const local = path.join(directory, 'Local'), temp = path.join(local, 'Temp'), roaming = path.join(directory, 'Roaming');
   await mkdir(temp, { recursive: true }); await mkdir(roaming);
   const root = fileURLToPath(new URL('..', import.meta.url));
-  const env = { ...process.env, LOCALAPPDATA: local, APPDATA: roaming, TEMP: temp, TMP: temp, npm_node_execpath: process.execPath }; delete env.ELECTRON_RUN_AS_NODE;
+  const env = { ...process.env, ANTICYBERVIRUS_DISABLE_BUNDLED_CLAMAV: '1', LOCALAPPDATA: local, APPDATA: roaming, TEMP: temp, TMP: temp, npm_node_execpath: process.execPath }; delete env.ELECTRON_RUN_AS_NODE;
   let app;
   t.after(async () => { if (app) await app.close(); assertFixture(directory); await rm(directory, { recursive: true, force: true }); });
   app = await _electron.launch({ executablePath: createRequire(import.meta.url)('electron'), args: [path.join(root, 'desktop', 'main.cjs')], cwd: root, env, acceptDownloads: true, timeout: 30000 });

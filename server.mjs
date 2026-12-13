@@ -1,3 +1,5 @@
+import { FileMonitor } from './file-monitor.mjs';
+import { clamAVManager } from './clamav.mjs';
 import { OperationStore } from './operations.mjs';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -25,6 +27,44 @@ let cleanupBusy = false;
 const operations = new OperationStore();
 const operationsReady = operations.initialize();
 const cleanupRuns = new Map();
+let scanStarting = false;
+let monitorChanging = false;
+const monitor = new FileMonitor({
+  busy: () => scanStarting || activeScans.size > 0 || cleanupBusy,
+  scan: async (target, signal) => {
+    const job = await beginScan(target, { title: 'Monitoramento · arquivo alterado', clamav: true, signal });
+    await job.completion;
+    if (!job.result) throw new Error(job.error || 'Análise interrompida.');
+    return { ...job.result, operationId: job.id };
+  },
+});
+async function beginScan(target, { title, defender = false, clamav = false, incremental = true, signal } = {}) {
+  if (scanStarting || activeScans.size) throw new Error('Já existe uma varredura em andamento.');
+  scanStarting = true;
+  try {
+    const operation = await operations.create('scan', { title, target });
+    const id = operation.id;
+    const job = { id, status: 'running', progress: { files_scanned: 0, files_discovered: 0, errors_count: 0, current_path: '', roots: [] }, result: null, error: null, controller: new AbortController() };
+    const abort = () => job.controller.abort();
+    if (signal?.aborted) abort(); else signal?.addEventListener('abort', abort, { once: true });
+    scanJobs.set(id, job); activeScans.set(id, job);
+    job.completion = scanTarget(target, {
+      defender, clamav, incremental, signal: job.controller.signal,
+      onProgress: progress => { job.progress = { ...job.progress, ...progress }; operations.checkpoint(id, job.progress); },
+    }).then(async result => {
+      job.status = result.cancelled ? 'cancelled' : 'completed'; job.result = result;
+      await operations.update(id, { status: job.status, result, progress: job.progress });
+    }).catch(async error => {
+      job.status = job.controller.signal.aborted ? 'cancelled' : 'failed'; job.error = error.message;
+      await operations.update(id, { status: job.status, error: job.error, progress: job.progress }).catch(() => {});
+    }).finally(() => {
+      signal?.removeEventListener('abort', abort); activeScans.delete(id);
+      setTimeout(() => scanJobs.delete(id), 10 * 60 * 1000).unref?.();
+    });
+    return job;
+  } finally { scanStarting = false; }
+}
+
 
 function send(res, status, body, contentType = 'application/json; charset=utf-8') {
   res.writeHead(status, {
@@ -99,6 +139,22 @@ async function handleRequest(req, res) {
       }
       return send(res, 200, body, type);
     } catch { return send(res, 404, 'Não encontrado.'); }
+  }
+  if (req.method === 'GET' && url.pathname === '/api/protection') {
+    return send(res, 200, JSON.stringify({ monitor: monitor.status(), clamav: await clamAVManager.status() }));
+  }
+  if (req.method === 'POST' && url.pathname === '/api/protection/monitor') {
+    const body = await readJson(req);
+    if (typeof body.enabled !== 'boolean') return send(res, 400, JSON.stringify({ error: 'Informe enabled como booleano.' }));
+    if (monitorChanging) return send(res, 409, JSON.stringify({ error: 'Aguarde a preparação do monitoramento.' }));
+    monitorChanging = true;
+    try { return send(res, 200, JSON.stringify(await monitor.setEnabled(body.enabled))); }
+    finally { monitorChanging = false; }
+  }
+  if (req.method === 'POST' && url.pathname === '/api/clamav/update') {
+    if (!(await clamAVManager.status()).available) return send(res, 409, JSON.stringify({ error: 'ClamAV indisponível; confira a instalação.' }));
+    void clamAVManager.update({ force: true }).catch(() => {});
+    return send(res, 202, JSON.stringify({ status: 'updating' }));
   }
   if (req.method === 'GET' && url.pathname === '/api/dashboard') {
     const records = [...operations.records.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
@@ -249,7 +305,7 @@ async function handleRequest(req, res) {
     if (!body) return send(res, 400, JSON.stringify({ error: 'Solicitação inválida.' }));
     try {
       if (url.pathname.endsWith('/restore')) return send(res, 200, JSON.stringify(await restoreQuarantined(body.id, body.destination)));
-      const job = scanJobs.get(body.scanId);
+      const job = scanJobs.get(body.scanId) || (operations.get(body.scanId)?.kind === 'scan' ? operations.get(body.scanId) : null);
       if (!job || job.status !== 'completed' || !Array.isArray(job.result?.files)) return send(res, 404, JSON.stringify({ error: 'O relatório desta análise não está mais disponível.' }));
       const finding = job.result.files.find(item => item.path === body.path && item.sha256 === body.sha256);
       const trustedHit = finding && (['detected', 'test_signature', 'suspicious'].includes(finding.own_engine?.verdict)
@@ -285,31 +341,15 @@ async function handleRequest(req, res) {
       const activeJob = activeScans.values().next().value;
       return send(res, 409, JSON.stringify({ error: 'Já existe uma varredura em andamento.', id: activeJob.id, status: activeJob.status }));
     }
-    const operation = await operations.create('scan', { title: quickScope ? 'Análise rápida' : computerScope ? 'Análise completa' : 'Análise de arquivo ou pasta', target: body.target || body.scope });
-    const id = operation.id;
-    const job = { id, status: 'running', progress: { files_scanned: 0, files_discovered: 0, errors_count: 0, current_path: '', roots: [] }, result: null, error: null, controller: new AbortController() };
-    scanJobs.set(id, job);
-    activeScans.set(id, job);
-    const selected = Array.isArray(body.engines) ? body.engines.filter(x => ['defender', 'clamav'].includes(x)) : [];
-    scanTarget(computerScope ? '@computer' : quickScope ? '@quick' : body.target, {
-      defender: selected.includes('defender'),
-      clamav: selected.includes('clamav'),
-      signal: job.controller.signal,
-      incremental: body.incremental !== false,
-      onProgress: progress => { job.progress = { ...job.progress, ...progress }; operations.checkpoint(id, job.progress); },
-    }).then(async result => {
-      job.status = result.cancelled ? 'cancelled' : 'completed';
-      job.result = result;
-      await operations.update(id, { status: job.status, result, progress: job.progress });
-    }).catch(async error => {
-      job.status = 'failed';
-      job.error = error.message;
-      await operations.update(id, { status: 'failed', error: error.message, progress: job.progress }).catch(() => {});
-    }).finally(() => {
-      activeScans.delete(id);
-      setTimeout(() => scanJobs.delete(id), 10 * 60 * 1000).unref?.();
-    });
-    return send(res, 202, JSON.stringify({ id, status: job.status }));
+    const selected = Array.isArray(body.engines) ? body.engines.filter(x => ['defender', 'clamav'].includes(x)) : ['clamav'];
+    try {
+      const job = await beginScan(computerScope ? '@computer' : quickScope ? '@quick' : body.target, {
+        title: quickScope ? 'Análise rápida' : computerScope ? 'Análise completa' : 'Análise de arquivo ou pasta',
+        defender: selected.includes('defender'), clamav: selected.includes('clamav'), incremental: body.incremental !== false,
+      });
+      return send(res, 202, JSON.stringify({ id: job.id, status: job.status }));
+    } catch (error) { return send(res, 409, JSON.stringify({ error: error.message })); }
+
   }
   send(res, 404, JSON.stringify({ error: 'Rota não encontrada.' }));
 }
@@ -318,6 +358,10 @@ const server = createServer((req, res) => { void handleRequest(req, res).catch(e
 let port = 0;
 server.on('listening', () => {
   port = server.address().port;
+  void monitor.initialize().catch(() => {});
+  const updateDefinitions = () => { void clamAVManager.update().catch(() => {}); };
+  const firstUpdate = setTimeout(updateDefinitions, 15000); firstUpdate.unref();
+  setInterval(updateDefinitions, 60 * 60 * 1000).unref();
   console.log(`AntiCyberVirus ${VERSION} disponível somente neste computador: http://127.0.0.1:${port}/?token=${token}`);
   console.log('Mantenha esta janela aberta durante o uso; Ctrl+C encerra o aplicativo.');
 });

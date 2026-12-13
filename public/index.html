@@ -12,7 +12,7 @@
 <body>
   <header class="topbar">
     <div class="brandmark">A</div>
-    <div class="brand"><strong>AntiCyberVirus</strong><small>ANÁLISE LOCAL · 0.8.0</small></div>
+    <div class="brand"><strong>AntiCyberVirus</strong><small>ANÁLISE LOCAL · 0.9.0</small></div>
     <details id="main-menu" class="main-menu"><summary aria-label="Explorar funções">Explorar <span aria-hidden="true">⌄</span></summary><nav aria-label="Funções do aplicativo">
       <button class="nav-button" data-view="protection">Análise de arquivos</button>
       <button class="nav-button" data-view="optimization">Espaço e limpeza</button>
@@ -25,8 +25,15 @@
 
   <main id="main-content">
     <section id="overview-view" class="dashboard-home">
-      <div class="dashboard-intro"><div><div class="eyebrow">SEU COMPUTADOR, EM TEMPO REAL</div><h1>Tudo sob controle.</h1><p id="dashboard-headline">Uma visão dos arquivos, do espaço e das operações.</p></div><div class="dashboard-primary-actions"><button id="dashboard-scan-button" class="primary">Verificar agora <span aria-hidden="true">↗</span></button><button id="dashboard-temp-button" class="secondary">Revisar temporários</button></div></div>
+      <div class="dashboard-intro"><div><div class="eyebrow">VISÃO DO SEU COMPUTADOR</div><h1>Arquivos, proteção e espaço.</h1><p id="dashboard-headline">Uma visão dos arquivos, do espaço e das operações.</p></div><div class="dashboard-primary-actions"><button id="dashboard-scan-button" class="primary">Verificar agora <span aria-hidden="true">↗</span></button><button id="dashboard-temp-button" class="secondary">Revisar temporários</button></div></div>
       <div class="dashboard-health"><span><i class="dot" id="defender-dot"></i>Windows: <strong id="defender-state">Verificando Windows</strong></span><span><i class="dot" id="own-dot"></i>Motor local: <strong id="own-state">Motor local</strong></span><span><i class="dot muted" id="clam-dot"></i>ClamAV: <strong id="clam-state">ClamAV</strong></span><small id="connection-detail">Arquivos permanecem neste computador</small></div>
+      <section class="card protection-panel" aria-label="Monitoramento e definições">
+        <div class="protection-heading"><div><span class="eyebrow">ACOMPANHAMENTO DE ARQUIVOS</span><h2 id="monitor-state">Monitoramento desativado</h2></div><label class="check monitor-switch"><input id="monitor-enabled" type="checkbox" role="switch"><span>Monitorar mudanças</span></label></div>
+        <p id="monitor-summary" class="hint" aria-live="polite">Ative para analisar arquivos novos e alterados enquanto o aplicativo estiver aberto.</p>
+        <div class="monitor-metrics"><span><b id="monitor-queued">0</b> na fila</span><span><b id="monitor-processed">0</b> analisados nesta sessão</span><span><b id="monitor-dropped">0</b> sem análise por limites/falhas</span><button id="monitor-finding" class="danger-button hidden">Revisar achado do monitor</button><button id="monitor-report" class="text-button hidden">Último relatório ↗</button></div>
+        <p id="monitor-warning" class="hint hidden" role="status"></p>
+        <details class="advanced-options"><summary>Cobertura do monitor e definições</summary><p id="monitor-note" class="hint"></p><ul id="monitor-roots" class="monitor-roots"></ul><p id="definitions-state" class="hint">Consultando definições…</p><p id="definitions-error" class="hint"></p><button id="definitions-update" class="secondary">Verificar atualizações do ClamAV</button></details>
+      </section>
       <div class="dashboard-visuals">
         <article class="card activity-visual"><div class="visual-heading"><span class="eyebrow">ATIVIDADE</span><button class="text-button" data-open-view="history">Histórico ↗</button></div><div class="activity-main"><div id="dashboard-ring" class="dashboard-ring" role="progressbar" aria-label="Progresso da operação"><div><strong id="dashboard-percent">Pronto</strong><small id="dashboard-ring-label">PARA COMEÇAR</small></div></div><div class="activity-copy"><span id="dashboard-operation-kind" class="subtle-label">SEM OPERAÇÃO ATIVA</span><h2 id="dashboard-scan-state">Seu próximo passo</h2><p id="dashboard-scan-detail">Verifique arquivos ou descubra o que ocupa espaço.</p><button id="dashboard-operation-action" class="secondary hidden">Acompanhar</button></div></div><div class="dashboard-kpis"><div><strong id="metric-files">—</strong><span>arquivos processados</span></div><div><strong id="metric-moved">—</strong><span>enviados à Lixeira</span></div><div><strong id="metric-cache">—</strong><span>análises reutilizadas</span></div></div><small id="dashboard-cleanup-count" class="hidden"></small><small id="dashboard-cleanup-detail" class="hidden"></small><div id="dashboard-cleanup-progress" class="progress hidden"><span></span></div><small id="dashboard-cleanup-progress-label" class="hidden"></small></article>
         <article class="card space-visual"><div class="visual-heading"><span class="eyebrow">MAPA DE ESPAÇO</span><button id="dashboard-space-refresh" class="text-button">Atualizar ↻</button></div><div class="space-main"><div id="space-ring" class="space-ring" role="img" aria-label="Faça uma análise para ver o espaço por categoria"><div><strong id="space-total">—</strong><small>EXAMINADOS</small></div></div><div id="space-legend" class="space-legend"><p>Um mapa do que ocupa espaço, organizado por tipo de arquivo.</p><button id="dashboard-space-button" class="secondary">Analisar espaço</button></div></div><p id="space-note" class="visual-note">A leitura inicial verifica tamanhos e datas. Nenhum arquivo é removido.</p></article>
@@ -50,9 +57,9 @@
         <details class="advanced-options"><summary>Opções de análise</summary><div class="engine-row">
           <span class="label-muted">Motor próprio · verificações adicionais (mais lentas)</span>
           <label class="check"><input type="checkbox" id="use-defender"><span>Microsoft Defender</span></label>
-          <label class="check"><input type="checkbox" id="use-clam"><span>ClamAV incluído</span></label><label class="check"><input type="checkbox" id="use-incremental" checked><span>Reutilizar análise estática após conferir SHA-256</span></label>
+          <label class="check"><input type="checkbox" id="use-clam" checked><span>ClamAV incluído</span></label><label class="check"><input type="checkbox" id="use-incremental" checked><span>Reutilizar análise estática após conferir SHA-256</span></label>
         </div>
-        </details><p class="hint">A análise rápida verifica arquivos executáveis, scripts, instaladores e arquivos compactados em Downloads, Área de Trabalho, TEMP e pastas de inicialização. A varredura completa percorre os discos fixos (até 100 mil arquivos). Defender e ClamAV são adicionais e ficam desligados até você selecioná-los; cada um faz sua própria leitura. Detecções são apresentadas para revisão antes da quarentena.</p>
+        </details><p class="hint">A análise rápida verifica arquivos executáveis, scripts, instaladores e arquivos compactados em Downloads, Área de Trabalho, TEMP e pastas de inicialização. A varredura completa percorre os discos fixos (até 100 mil arquivos). ClamAV vem selecionado e precisa de definições oficiais; o download inicial pode demorar. Defender é opcional. Cada motor faz sua própria leitura; um motor indisponível não produz um resultado limpo. Detecções são apresentadas para revisão antes da quarentena.</p>
         <div id="scan-progress" class="scan-progress-panel hidden" aria-live="polite">
           <div id="scan-progress-ring" class="scan-progress-ring is-indeterminate" role="progressbar" aria-label="Progresso da análise" aria-valuemin="0" aria-valuemax="100" aria-valuetext="Preparando arquivos">
             <div class="scan-progress-ring-center"><strong id="scan-progress-percent">…</strong><small>ANALISADO</small></div>
@@ -70,7 +77,7 @@
 
       <section id="results-section" class="card results-card hidden">
         <div class="section-title"><div><div class="eyebrow">RELATÓRIO</div><h2 id="result-title">Resultado da varredura</h2></div><span id="result-badge" class="badge">—</span></div>
-        <div id="result-summary" class="summary"></div>
+        <div id="result-summary" class="summary"></div><div id="result-coverage" class="coverage-summary" aria-live="polite"></div>
         <div id="finding-list" class="finding-list"></div>
         <details class="report-details"><summary>Ver detalhes técnicos da análise</summary><pre id="result-detail"></pre></details>
       </section>

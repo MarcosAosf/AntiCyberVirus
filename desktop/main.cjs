@@ -34,12 +34,19 @@ function findClamScan(directory, depth = 0) {
 }
 
 function ensureClamAV() {
-  if (!app.isPackaged) return null;
+  if (process.env.ANTICYBERVIRUS_DISABLE_BUNDLED_CLAMAV === '1') return null;
+  const archive = app.isPackaged ? path.join(process.resourcesPath, 'clamav-win-x64.zip') : path.join(__dirname, '..', 'vendor', 'clamav-1.5.5.win.x64.zip');
+  if (!app.isPackaged && !existsSync(archive)) return null;
   const destination = path.join(app.getPath('userData'), 'ClamAV');
   mkdirSync(destination, { recursive: true });
   let installed = findClamScan(destination);
   if (!installed) {
-    const archive = path.join(process.resourcesPath, 'clamav-win-x64.zip');
+    const fs = require('node:fs');
+    const hash = require('node:crypto').createHash('sha256');
+    const fd = fs.openSync(archive, 'r');
+    try { const buffer = Buffer.alloc(1024 * 1024); let length; while ((length = fs.readSync(fd, buffer)) > 0) hash.update(buffer.subarray(0, length)); }
+    finally { fs.closeSync(fd); }
+    if (hash.digest('hex') !== '90169f5e551010bfbd0208b50d9b2fa8988ef396cccbd46b0cc8cae03e22a4a4') throw new Error('Integridade do pacote ClamAV inválida.');
     if (!existsSync(archive)) throw new Error('O pacote interno do ClamAV não foi encontrado.');
     const result = require('node:child_process').spawnSync('tar.exe', ['-xf', archive, '-C', destination], { windowsHide: true, timeout: 5 * 60 * 1000, stdio: 'ignore' });
     if (result.error || result.status !== 0) throw new Error('Não foi possível preparar o ClamAV incluído no aplicativo.');

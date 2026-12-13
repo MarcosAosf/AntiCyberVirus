@@ -5,6 +5,24 @@ import { launchFixture, openView } from '../test-support/ui.mjs';
 
 test('interface compacta: gráficos, painel de detalhes, diálogos e atalhos', { skip: process.platform !== 'win32', timeout: 90000 }, async t => {
   const { app, page, root, directory, errors } = await launchFixture(t);
+  assert.equal(await page.locator('#use-clam').isChecked(), true);
+  await page.evaluate(() => displayResult({ result: 'partial', files_scanned: 1, findings_count: { detected: 0, suspicious: 0, defender: 0, clamav: 0 }, defender: null, clamav: null, coverage: { full_file_static: 0, partial_sample: 1, access_errors: 0, partial_reasons: ['Amostra de teste limitada aos primeiros 16 MiB.'], note: 'Sem detecção não comprova ausência de malware.' } }));
+  assert.match(await page.locator('#result-summary').textContent(), /Microsoft Defender: Não executado/);
+  assert.match(await page.locator('#result-summary').textContent(), /ClamAV: Não executado/);
+  assert.match(await page.locator('#result-coverage').textContent(), /16 MiB/);
+  let monitorEnabled = false;
+  await page.route('**/api/protection', route => route.fulfill({ json: { monitor: { enabled: monitorEnabled, queued: 4, processed: 2, dropped: 1, roots: ['C:\\Exemplo\\Downloads'], warning: 'Fila de teste', note: 'Não bloqueia execução.', findings: 1, lastFinding: { operationId: 'fixture', result: 'test_signature', path: 'C:\\Exemplo\\teste.txt' } }, clamav: { available: true, state: 'stale', fresh: false, note: 'Definições de teste sem atualização confirmada.', error: 'Falha de teste' } } }));
+  await page.route('**/api/protection/monitor', async route => { monitorEnabled = route.request().postDataJSON().enabled; await route.fulfill({ json: { enabled: monitorEnabled } }); });
+  await page.evaluate(() => refreshProtection());
+  await page.locator('#monitor-enabled').check();
+  await page.waitForFunction(() => !document.querySelector('#monitor-enabled').disabled);
+  assert.equal(monitorEnabled, true);
+  assert.equal(await page.locator('#monitor-queued').textContent(), '4');
+  assert.equal(await page.locator('#monitor-finding').isVisible(), true);
+  assert.match(await page.locator('#monitor-warning').textContent(), /Assinatura de teste/);
+  await page.locator('#monitor-enabled').uncheck();
+  await page.waitForFunction(() => !document.querySelector('#monitor-enabled').disabled);
+  assert.equal(monitorEnabled, false);
   const bounds = await app.evaluate(({ BrowserWindow, screen }) => ({ window: BrowserWindow.getAllWindows()[0].getBounds(), area: screen.getPrimaryDisplay().workArea }));
   assert.ok(bounds.window.height <= bounds.area.height && bounds.window.width <= bounds.area.width);
   for (const width of [1280, 960, 720, 390]) {

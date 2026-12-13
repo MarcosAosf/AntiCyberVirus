@@ -1,3 +1,4 @@
+import { findClamAV, clamAVManager } from './clamav.mjs';
 import { quarantinePaths, inheritQuarantinePermissions, prepareQuarantine, readQuarantineMetadata, writeQuarantineMetadata } from './quarantine-integrity.mjs';
 import { StaticAnalysisCache } from './scan-cache.mjs';
 import { createHash, randomUUID } from 'node:crypto';
@@ -8,7 +9,7 @@ import path from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
 import { getAsset, isSea } from 'node:sea';
 
-export const VERSION = '0.8.0';
+export const VERSION = '0.9.0';
 export const ENGINE_VERSION = '0.3.0';
 const SAMPLE_LIMIT = 16 * 1024 * 1024;
 const MAX_FILES = 100000;
@@ -442,74 +443,40 @@ $items | ConvertTo-Json -Compress -Depth 3
   catch { return []; }
 }
 
-function findClamAV() {
-  const name = process.platform === 'win32' ? 'clamscan.exe' : 'clamscan';
-  const roots = [process.env.ANTICYBERVIRUS_CLAMAV_ROOT, ...(process.env.PATH ?? '').split(path.delimiter)].filter(Boolean);
-  for (const directory of roots) {
-    if (!directory || !path.isAbsolute(directory)) continue;
-    const candidate = path.join(directory, name);
-    if (existsSync(candidate)) return candidate;
-    if (directory === process.env.ANTICYBERVIRUS_CLAMAV_ROOT) {
-      try {
-        for (const entry of readdirSync(directory, { withFileTypes: true })) {
-          if (!entry.isDirectory()) continue;
-          const nested = path.join(directory, entry.name, name);
-          if (existsSync(nested)) return nested;
-        }
-      } catch { /* ClamAV ainda não foi extraído para o perfil. */ }
-    }
-  }
-  return null;
-}
-
-function clamDatabaseDirectory() {
-  return process.env.ANTICYBERVIRUS_CLAMAV_DB
-    || path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'AntiCyberVirus', 'ClamAV', 'database');
-}
-
-async function ensureClamAVDatabase(executable, signal) {
-  const database = clamDatabaseDirectory();
-  await mkdir(database, { recursive: true });
-  const config = path.join(path.dirname(database), 'freshclam.conf');
-  const databaseConfigPath = database.split(path.sep).join('/');
-  await writeFile(config, `DatabaseDirectory "${databaseConfigPath}"\nDatabaseMirror database.clamav.net\nConnectTimeout 30\nReceiveTimeout 120\nChecks 24\n`, 'utf8');
-  const files = (await readdir(database)).filter(name => /\.(?:cvd|cld)$/i.test(name));
-  const stale = !files.length || await Promise.all(files.map(async name => {
-    try { return Date.now() - (await stat(path.join(database, name))).mtimeMs > 24 * 60 * 60 * 1000; }
-    catch { return true; }
-  })).then(values => values.some(Boolean));
-  if (!stale) return { database, updated: false };
-  const freshclam = path.join(path.dirname(executable), 'freshclam.exe');
-  if (!existsSync(freshclam)) throw new Error('freshclam.exe não foi encontrado no pacote ClamAV.');
-  const update = await runChild(freshclam, [`--config-file=${config}`], { timeout: 15 * 60 * 1000, maxBuffer: 4 * 1024 * 1024, signal });
-  if (update.error?.name === 'AbortError') throw update.error;
-  if (update.code !== 0) throw new Error(`Não foi possível atualizar as definições do ClamAV: ${(update.stderr || update.stdout).slice(-1200) || `código ${update.code}`}`);
-  return { database, updated: true };
-}
-
 export async function runClamAV(target, { signal, onProgress } = {}) {
   const executable = findClamAV();
   if (!executable) return { status: 'unavailable_or_error', message: 'ClamAV não foi encontrado.' };
   let databaseState;
-  try { databaseState = await ensureClamAVDatabase(executable, signal); }
+  try { onProgress?.({ stage: 'clamav-update', current_path: 'Verificando definições oficiais…' }); databaseState = await clamAVManager.ensure(signal); }
   catch (error) {
     if (error.name === 'AbortError') return { status: 'cancelled' };
     return { status: 'scan_error', message: error.message };
   }
   const targets = scanPaths(target);
-  const outputs = [];
-  let detected = false;
+  const outputs = [], findings = [], coverageWarnings = [];
+  let filesScanned = 0, findingsTotal = 0, cancelled = false, hasErrors = false;
   for (const scanPath of targets) {
     onProgress?.({ stage: 'clamav', current_path: scanPath });
-    const result = await runChild(executable, ['--database', databaseState.database, '--recursive', '--infected', '--no-summary', scanPath], { timeout: 4 * 60 * 60 * 1000, maxBuffer: 16 * 1024 * 1024, signal });
-    if (result.error?.name === 'AbortError') return { status: 'cancelled' };
-    if (result.error?.killed || result.error?.code === 'ETIMEDOUT') return { status: 'scan_error', message: 'O ClamAV atingiu o limite de tempo.' };
-    outputs.push(...result.stdout.split(/\r?\n/).filter(Boolean).slice(0, 100 - outputs.length));
-    if (result.code === 1) detected = true;
-    else if (result.code !== 0) return { status: 'scan_error', exit_code: result.code, stderr: result.stderr.slice(0, 2000), output: outputs };
+    const result = await runChild(executable, ['--database', databaseState.database, '--recursive', '--infected', '--follow-dir-symlinks=0', '--follow-file-symlinks=0', '--alert-exceeds-max=yes', '--max-scantime=120000', '--max-scansize=256M', '--max-filesize=100M', '--max-recursion=16', '--max-files=10000', scanPath], { timeout: 4 * 60 * 60 * 1000, maxBuffer: 16 * 1024 * 1024, signal });
+    if (result.error?.name === 'AbortError') { cancelled = true; break; }
+    const lines = result.stdout.split(/\r?\n/).filter(Boolean);
+    for (const line of lines) {
+      const count = line.match(/^Scanned files:\s*(\d+)/); if (count) filesScanned += Number(count[1]);
+      if (/\bFOUND\s*$/.test(line)) {
+        if (/Heuristics\.Limits\.Exceeded/.test(line)) { if (coverageWarnings.length < 100) coverageWarnings.push(line); }
+        else { findingsTotal++; if (findings.length < MAX_FINDINGS_IN_REPORT) findings.push(line); }
+      }
+    }
+    outputs.push(...lines.slice(0, Math.max(0, 100 - outputs.length)));
+    if (![0, 1].includes(result.code) || (result.error && typeof result.error.code !== 'number')) {
+      hasErrors = true;
+      if (coverageWarnings.length < 100) coverageWarnings.push('Erro na análise ClamAV: ' + (result.error?.killed ? 'limite de tempo' : result.stderr || result.error?.message || 'código ' + result.code).slice(-1200));
+    }
   }
-  if (detected) return { status: 'detection', database_updated: databaseState.updated, findings: outputs.filter(line => /\bFOUND\s*$/.test(line)), output: outputs };
-  return { status: 'no_detection', database_updated: databaseState.updated, findings: [], output: outputs };
+  if (findingsTotal > findings.length) coverageWarnings.push('Relatório de achados limitado a ' + MAX_FINDINGS_IN_REPORT + ' entradas.');
+  const state = { files_scanned: filesScanned, findings_total: findingsTotal, findings, output: outputs, coverage_warnings: coverageWarnings, definitions_fresh: databaseState.fresh, warning: databaseState.warning, database_updated: databaseState.updated, limits: { fileMiB: 100, containerMiB: 256, recursion: 16, containerFiles: 10000, fileTimeMs: 120000 }, cancelled };
+  return { ...state, status: findingsTotal ? 'detection' : cancelled ? 'cancelled' : hasErrors ? 'scan_error' : 'no_detection' };
+
 }
 
 export async function scanTarget(target, { defender = false, clamav = false, signal, onProgress, incremental = true, cacheDirectory } = {}) {
@@ -576,7 +543,7 @@ export async function scanTarget(target, { defender = false, clamav = false, sig
   let externalClamav = null;
   if (defender && !cancelled) externalDefender = await runDefender(computer ? COMPUTER_SCOPE : target, { signal, onProgress });
   if (clamav && !cancelled) externalClamav = await runClamAV(computer ? COMPUTER_SCOPE : target, { signal, onProgress });
-  if (externalDefender?.status === 'cancelled' || externalClamav?.status === 'cancelled') cancelled = true;
+  if (externalDefender?.status === 'cancelled' || externalClamav?.status === 'cancelled' || externalClamav?.cancelled) cancelled = true;
   for (const item of externalDefender?.findings ?? []) {
     const absoluteFile = path.resolve(item.path);
     if (records.some(record => record.path === absoluteFile)) {
@@ -609,11 +576,23 @@ export async function scanTarget(target, { defender = false, clamav = false, sig
   const testSignature = counts.test_signature > 0;
   const clamHit = externalClamav?.status === 'detection';
   const defenderHit = externalDefender?.status === 'detection';
-  const partial = cancelled || progress.errors_count > 0 || progress.limit_reached || counts.partial_sample > 0
+  const partialReasons = [];
+  if (cancelled) partialReasons.push('Análise cancelada.');
+  if (progress.errors_count) partialReasons.push(progress.errors_count + ' arquivo(s) sem acesso ou alterados durante a leitura.');
+  if (progress.limit_reached) partialReasons.push('Limite de arquivos atingido.');
+  if (counts.partial_sample) partialReasons.push(counts.partial_sample + ' arquivo(s) com heurística limitada aos primeiros 16 MiB; SHA-256 calculado sobre o conteúdo inteiro.');
+  for (const [name, engine] of [['ClamAV', externalClamav], ['Microsoft Defender', externalDefender]]) {
+    if (engine && !['no_detection', 'completed', 'detection'].includes(engine.status)) partialReasons.push(name + ': ' + (engine.message || engine.status));
+    for (const warning of engine?.coverage_warnings || []) partialReasons.push(name + ': ' + warning);
+    if (engine?.definitions_fresh === false) partialReasons.push(name + ': definições sem atualização confirmada.');
+  }
+  const coverage = { full_file_static: Math.max(0, progress.files_scanned - counts.partial_sample), partial_sample: counts.partial_sample, access_errors: progress.errors_count, partial_reasons: partialReasons, engines: { own: 'executed', defender: externalDefender?.status || 'not_executed', clamav: externalClamav?.status || 'not_executed' }, external_files_scanned: { clamav: externalClamav?.files_scanned ?? null, defender: null }, note: 'Sem detecção não comprova ausência de malware. Os motores externos percorrem o alvo separadamente; a contagem principal é do motor estático.' };
+  const partial = partialReasons.length > 0 || cancelled || progress.errors_count > 0 || progress.limit_reached || counts.partial_sample > 0
     || ['unavailable_or_error', 'scan_error'].includes(externalClamav?.status)
     || ['unavailable', 'scan_error', 'possible_detection_or_error'].includes(externalDefender?.status);
   const result = engineHits || clamHit || defenderHit ? 'detection' : suspicious ? 'suspicious' : testSignature ? 'test_signature' : partial ? 'partial' : 'no_detection';
   return {
+    coverage,
     static_cache: { hits: cacheHits, enabled: incremental, note: 'SHA-256 do arquivo inteiro conferido antes de reutilizar a análise estática.' },
     product: 'AntiCyberVirus', version: VERSION, target: resolved, scope: computer ? 'fixed-local-drives' : quick ? 'quick-priority-locations' : 'selected-path', roots: progress.roots, files_scanned: progress.files_scanned, files_discovered: progress.files_discovered, files_omitted_from_details: Math.max(0, progress.files_scanned - records.length), access_errors: progress.errors_count, error_samples: progress.errors, cancelled, limit_reached: progress.limit_reached, findings_count: { ...counts, clamav: externalClamav?.findings?.length ?? 0, defender: externalDefender?.findings?.length ?? 0 }, result, files: records,
     own_engine: { name: 'AntiCyberVirus Static Engine', version: ENGINE_VERSION, signatures: signatures.size, behavior: 'somente leitura; não executa nem remedia arquivos', limitations: ['heurísticas podem gerar falsos positivos', 'sem telemetria ou proteção em tempo real', 'análise heurística limitada ao trecho inicial de 16 MiB por arquivo', 'banco de assinaturas de exemplo não é uma base de malware de produção'] },
@@ -630,8 +609,6 @@ export async function status() {
       defender = { available: true, ...JSON.parse(stdout.trim()) };
     } catch { defender = { available: false, reason: 'Status do Microsoft Defender indisponível nesta sessão.' }; }
   }
-  const clamav = Boolean(findClamAV());
-  const database = clamDatabaseDirectory();
-  const databaseReady = existsSync(database) && readdirSync(database).some(name => /\.(?:cvd|cld)$/i.test(name));
-  return { product: 'AntiCyberVirus', version: VERSION, ownEngine: { name: 'AntiCyberVirus Static Engine', version: ENGINE_VERSION, active: true, mode: 'SHA-256 + assinaturas e heurísticas estáticas locais, leitura somente' }, defender, clamav: { available: clamav, databaseReady, note: clamav ? databaseReady ? 'ClamAV oficial incluído · definições locais disponíveis.' : 'ClamAV oficial incluído · definições serão baixadas na primeira análise.' : 'ClamAV indisponível.' } };
+  const clamav = await clamAVManager.status();
+  return { product: 'AntiCyberVirus', version: VERSION, ownEngine: { name: 'AntiCyberVirus Static Engine', version: ENGINE_VERSION, active: true, mode: 'Experimental · SHA-256 e heurísticas · base EICAR de teste' }, defender, clamav };
 }

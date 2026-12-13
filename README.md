@@ -1,6 +1,6 @@
 # AntiCyberVirus
 
-Aplicativo desktop experimental para Windows com análise local de arquivos, limpeza revisável e um painel de acompanhamento em português. **Versão atual: 0.8.0.**
+Aplicativo desktop experimental para Windows com análise local de arquivos, limpeza revisável e um painel de acompanhamento em português. **Versão atual: 0.9.0.**
 
 > Complementa a proteção do Windows. Não substitui o Microsoft Defender nem oferece proteção própria em tempo real.
 
@@ -8,7 +8,22 @@ Aplicativo desktop experimental para Windows com análise local de arquivos, lim
 
 *Captura real da interface em ambiente de teste, com arquivos descartáveis e resultados ilustrativos. Não representa uma avaliação de eficácia antivírus.*
 
-## Novidades da versão 0.8.0
+## Novidades da versão 0.9.0
+
+- **ClamAV selecionado por padrão:** preparação da base oficial, conferência de main/daily, atualização ao iniciar e verificação a cada hora enquanto aberto. Uma atualização bem-sucedida vale por 24 horas; falhas aplicam espera de seis horas antes de tentar novamente.
+- **Estado explícito das definições:** ausentes, atualizadas, sem atualização confirmada, atualizando e indisponíveis. O painel mostra a última conferência, a falha e a próxima tentativa. FreshClam verifica e testa suas bases; o motor também precisa conseguir carregá-las para produzir resultado.
+- **Monitoramento opcional:** Downloads e Área de Trabalho reconhecidos pelo Windows, pastas de inicialização e unidades que o Windows classifica como removíveis. Eventos e reconciliação periódica a cada minuto alimentam uma fila serial; a fila aguarda análises e limpezas em andamento, e usa um único arquivo por vez. Uma análise já iniciada precisa terminar ou ser cancelada antes de iniciar outra.
+- **Arquivos estáveis antes de analisar:** espera de dois segundos após mudança e nova conferência de tamanho/data, recusa de links, pausa durante limpeza e limites visíveis (20 mil entradas de inventário, 500 pendências, até três tentativas em falhas de execução).
+- **Achados para revisão:** botão no painel para o último achado, relatório por operação e quarentena somente após seleção e confirmação. Análises posteriores sem achados não escondem o último alerta da sessão.
+- **Cobertura compreensível:** motivos do resultado parcial, arquivos com amostra completa/parcial e estados por motor. Um motor não executado não aparece como zero detecções.
+
+### Limites do monitoramento
+
+O monitor fica desligado inicialmente e pode ser ativado no painel. A preferência é preservada. Ele funciona somente enquanto o aplicativo está aberto e **não bloqueia execução nem substitui proteção por acesso do Windows**. Arquivos presentes ao ativar, reiniciar ou conectar uma unidade entram na linha de base e exigem análise manual; não são verificados automaticamente nesse momento. Eventos podem ser perdidos; a conferência periódica reduz lacunas dentro dos limites informados. Pastas `.git`, `node_modules`, Lixeira e pastas de sistema de volumes são ignoradas. Mudanças enquanto o aplicativo está fechado não são reconstruídas. A fila é volátil; relatórios concluídos são preservados no histórico, limitado a 60 operações.
+
+A atualização compartilhada de definições pode continuar após cancelar uma análise. Sem base main/daily, o ClamAV não produz veredito. Se a atualização falhar com uma base existente, a análise pode continuar com aviso de definições sem atualização confirmada. Sem certificado de publicador e sem validação independente de eficácia, o produto continua experimental.
+
+## Recursos da versão 0.8.0
 
 - **Painel unificado:** atividade, progresso circular, mapa de espaço e histórico em gráficos clicáveis. Listas, relatórios e ajustes abrem em um único painel de detalhes.
 - **Limpeza acompanhada:** porcentagem de arquivos processados, envios confirmados à Lixeira, falhas, pendências, duração e estimativa restante. Parada entre lotes, sem interromper uma transferência já entregue ao Windows.
@@ -30,6 +45,7 @@ Requisitos: Windows x64 e Node.js **26.9 ou mais recente**. A instalação das d
 
 ```powershell
 npm ci
+npm run prepare:clamav
 npm run desktop
 ```
 
@@ -48,8 +64,8 @@ Também é possível abrir pelo arquivo `start-desktop.cmd` após instalar as de
 Artefatos gerados localmente:
 
 - Serviço: `dist/AntiCyberVirusService.exe`.
-- Portátil: `dist-desktop/AntiCyberVirus-0.8.0-x64.exe`.
-- Instalador: `dist-desktop/AntiCyberVirus-Setup-0.8.0-x64.exe`.
+- Portátil: `dist-desktop/AntiCyberVirus-0.9.0-x64.exe`.
+- Instalador: `dist-desktop/AntiCyberVirus-Setup-0.9.0-x64.exe`.
 
 Os executáveis locais ainda estão **sem assinatura digital de publicador**. A assinatura depende da configuração de um certificado de publicação. O build não publica nem instala o aplicativo automaticamente. Instaladores e pacotes de terceiros não são armazenados no histórico Git.
 
@@ -59,9 +75,9 @@ O motor próprio calcula SHA-256 e usa um banco inicial de teste EICAR e heurís
 
 A análise rápida prioriza Downloads, Área de Trabalho, TEMP e pastas de inicialização, considerando executáveis, scripts, instaladores, documentos com macro e arquivos compactados. Também é possível escolher um arquivo/pasta ou solicitar a análise dos discos internos fixos.
 
-Microsoft Defender e ClamAV são verificações adicionais e opcionais. Cada motor externo percorre o alvo novamente. O reaproveitamento estático não elimina a leitura para hashing nem substitui esses motores. Pode ser desativado em “Opções de análise”.
+ClamAV vem selecionado na interface; Microsoft Defender é opcional. As opções permitem desmarcar ambos, e o relatório explicita quais motores não executaram. Cada motor externo percorre o alvo novamente. O reaproveitamento estático não elimina a leitura para hashing nem substitui esses motores. Pode ser desativado em “Opções de análise”.
 
-O empacotamento baixa o ClamAV oficial 1.5.5 para Windows x64 do [Cisco Talos](https://github.com/Cisco-Talos/clamav/releases/tag/clamav-1.5.5), caso ele ainda não esteja em `vendor/`, e verifica o SHA-256 esperado. O pacote tem aproximadamente 215 MB. Na primeira análise selecionada com ClamAV, o FreshClam baixa as definições oficiais.
+O empacotamento baixa o ClamAV oficial 1.5.5 para Windows x64 do [Cisco Talos](https://github.com/Cisco-Talos/clamav/releases/tag/clamav-1.5.5), caso ele ainda não esteja em `vendor/`, e verifica o SHA-256 esperado. O pacote tem aproximadamente 215 MB. Na abertura, o aplicativo agenda a preparação/atualização das definições oficiais pelo FreshClam. No desenvolvimento, `npm run prepare:clamav` prepara o ZIP; a próxima abertura o extrai e verifica o SHA-256 fixado antes da extração. O download inicial das definições pode demorar e depende da disponibilidade do CDN oficial.
 
 ## Limpeza, espaço e programas
 
@@ -87,6 +103,8 @@ Os dados ficam no perfil local do usuário:
 
 | Local em `%LOCALAPPDATA%/AntiCyberVirus/` | Conteúdo |
 | --- | --- |
+| `monitor.json` | Preferência local do monitoramento |
+| `Desktop/ClamAV/database/update-state.json` | Conferências e falhas de atualização no desktop |
 | `operations/` | Últimas 60 operações e seus resultados |
 | `optimization.json` | Exceções, observação opcional e resumos de limpezas |
 | `static-cache.json` | Análises estáticas reutilizáveis |
@@ -103,13 +121,13 @@ A quarentena confere SHA-256 e restringe permissões à conta atual e ao SYSTEM 
 
 O conteúdo das amostras **não é criptografado**. A proteção usa permissões, nome opaco e integridade, sem driver de isolamento. Não há proteção contra código malicioso executando na mesma conta ou com privilégios de administrador. A chave DPAPI pertence à conta Windows que criou os registros.
 
-Este projeto continua sendo um protótipo de análise sob demanda. O banco de exemplo não é uma base abrangente de malware; heurísticas podem gerar falsos positivos. `no_detection` significa que as fontes selecionadas não relataram uma detecção conhecida, sem comprovar segurança. O aplicativo não oferece proteção própria em tempo real nem instala driver de kernel.
+Este projeto continua experimental, com análise sob demanda e monitoramento opcional após mudanças. O banco de exemplo não é uma base abrangente de malware; heurísticas podem gerar falsos positivos. `no_detection` significa que as fontes selecionadas não relataram uma detecção conhecida, sem comprovar segurança. O aplicativo não bloqueia execução por acesso nem instala driver de kernel.
 
 Na auditoria local de 13/12/2026, a atualização de `tar` para a série 8 removeu o alerta de severidade alta observado. Ainda foram sinalizados 11 pacotes com alertas moderados na cadeia de desenvolvimento/empacotamento, que precisam de revisão adicional.
 
 ## Validação e documentação
 
-A versão 0.8.0 passou em **18 testes locais**, cobrindo API, interface adaptável, recarga durante limpeza, relatório agrupado, exportação, recuperação após interrupção, cache por conteúdo e integridade da quarentena. Os testes Windows usam diretórios isolados e arquivos descartáveis criados pelo próprio teste. Também foi verificado o painel e o histórico no serviço compilado.
+A versão 0.9.0 passou em **23 testes locais**, incluindo atualização/cancelamento do ClamAV, fila e estabilidade do monitor, limites e cobertura, além dos testes anteriores, cobrindo API, interface adaptável, recarga durante limpeza, relatório agrupado, exportação, recuperação após interrupção, cache por conteúdo e integridade da quarentena. Os testes Windows usam diretórios isolados e arquivos descartáveis criados pelo próprio teste. O ClamAV oficial foi executado com definições reais sobre um arquivo benigno e sobre um arquivo descartável acima do limite de tamanho; limites de cobertura não são classificados como malware. Os testes simulados de atualização não substituem esse teste de integração nem uma avaliação independente de eficácia.
 
 O [workflow Windows](https://github.com/MarcosAosf/AntiCyberVirus/actions/workflows/test.yml) executa os testes e compila o serviço em pushes e pull requests. Isso não equivale a um teste de eficácia contra malware.
 

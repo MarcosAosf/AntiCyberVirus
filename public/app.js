@@ -76,8 +76,8 @@ function displayResult(report, title = 'Resultado da varredura') {
   if (report.roots && report.roots.length) lines.push('Unidades locais: ' + report.roots.join(', '));
   if (report.findings_count) {
     lines.push('Detecções do motor próprio: ' + (report.findings_count.detected || 0) + ' · sinais heurísticos: ' + (report.findings_count.suspicious || 0));
-    if (report.findings_count.defender !== undefined) lines.push('Microsoft Defender: ' + report.findings_count.defender + ' (' + (report.defender?.status || 'sem resultado') + ')');
-    if (report.findings_count.clamav !== undefined) lines.push('ClamAV: ' + report.findings_count.clamav + ' (' + (report.clamav?.status || 'sem resultado') + ')');
+    lines.push('Microsoft Defender: ' + engineResultLabel(report.defender, report.findings_count.defender));
+    lines.push('ClamAV: ' + engineResultLabel(report.clamav, report.findings_count.clamav));
   }
   if (report.own_engine) lines.push(report.own_engine.name + ' ' + report.own_engine.version);
   if (report.files_scanned === 1 && report.files?.[0]) lines.push('SHA-256: ' + report.files[0].sha256 + ' · veredito: ' + verdictLabel(report.files[0].own_engine?.verdict));
@@ -85,6 +85,14 @@ function displayResult(report, title = 'Resultado da varredura') {
   if (report.error) lines.push(report.error);
   $('result-summary').textContent = lines.join(' · ');
   $('result-detail').textContent = JSON.stringify(report, null, 2);
+  const coverage = $('result-coverage'); coverage.replaceChildren();
+  if (report.coverage) {
+    const p = document.createElement('p');
+    p.textContent = 'Motor estático: ' + report.coverage.full_file_static + ' arquivo(s) com amostra completa · ' + report.coverage.partial_sample + ' com amostra parcial · ' + report.coverage.access_errors + ' erro(s).'; coverage.append(p);
+    for (const reason of report.coverage.partial_reasons || []) { const line = document.createElement('p'); line.textContent = reason; coverage.append(line); }
+    const note = document.createElement('p'); note.textContent = report.coverage.note; coverage.append(note);
+  }
+
   const findings = $('finding-list');
   findings.replaceChildren();
   const listed = (report.files || []).filter(item => item.own_engine?.verdict !== 'no_detection' || (item.detections?.length ?? 0) > 0);
@@ -115,9 +123,9 @@ async function refreshStatus() {
     $('defender-state').textContent = !d.available ? 'Indisponível' : dRealtime ? 'Tempo real ativo' : dEnabled ? 'Verificação disponível' : 'Proteção inativa';
     $('defender-detail').textContent = d.available ? 'Modo: ' + (d.AMRunningMode || 'informação indisponível') + ' · Assinatura ' + (d.AntivirusSignatureVersion || 'n/d') : d.reason;
     setDot('defender-dot', dRealtime);
-    $('clam-state').textContent = !data.clamav.available ? 'Indisponível' : data.clamav.databaseReady ? 'Instalado · pronto' : 'Instalado · inicializar';
+    $('clam-state').textContent = clamStateLabel(data.clamav);
     $('clam-detail').textContent = data.clamav.note;
-    setDot('clam-dot', data.clamav.available);
+    setDot('clam-dot', data.clamav.fresh && data.clamav.state !== 'updating');
     $('local-state').textContent = 'Local e privada';
     $('local-detail').textContent = 'SHA-256, assinaturas e heurísticas';
     setDot('local-dot', true);
@@ -190,10 +198,10 @@ async function runScan(body, button, title) {
       const status = await statusResponse.json();
       if (!statusResponse.ok) throw new Error(status.error || 'Não foi possível consultar o progresso.');
       const p = status.progress || {};
-      const engineStage = p.stage === 'microsoft-defender' ? 'Microsoft Defender: ' : p.stage === 'clamav' ? 'ClamAV: ' : '';
+      const engineStage = p.stage === 'microsoft-defender' ? 'Microsoft Defender: ' : p.stage === 'clamav' ? 'ClamAV: ' : p.stage === 'clamav-update' ? 'Definições ClamAV: ' : '';
       if (p.stage === 'discovery') {
         updateScanIndicator(null, 'Preparando arquivos…', (p.files_discovered || 0).toLocaleString('pt-BR') + ' arquivo(s) localizados. O percentual começa quando a lista estiver pronta.', true);
-      } else if (p.stage === 'microsoft-defender' || p.stage === 'clamav') {
+      } else if (p.stage === 'microsoft-defender' || p.stage === 'clamav' || p.stage === 'clamav-update') {
         updateScanIndicator(null, engineStage.trim() + 'verificação adicional', 'Este mecanismo não informa percentual próprio. ' + (p.files_scanned || 0).toLocaleString('pt-BR') + ' arquivos já passaram pelo motor local.', true);
       } else {
         const total = p.files_discovered || 0;
@@ -660,3 +668,63 @@ for (const button of document.querySelectorAll('[data-setting]')) button.addEven
 });
 
 $('workspace-close').addEventListener('click', () => $('workspace-dialog').close());
+
+function engineResultLabel(engine, count = 0) {
+  if (!engine) return 'Não executado';
+  const label = { completed: 'Concluído', no_detection: 'Sem detecção', detection: 'Detecção', cancelled: 'Cancelado', scan_error: 'Falha na análise', unavailable: 'Indisponível', unavailable_or_error: 'Indisponível ou com erro', possible_detection_or_error: 'Resultado inconclusivo' }[engine.status] || 'Resultado indisponível';
+  return label + (['completed', 'no_detection', 'detection'].includes(engine.status) ? ' · ' + count + ' achado(s)' : '') + (engine.message ? ' · ' + engine.message : '') + (engine.definitions_fresh === false ? ' · definições desatualizadas' : '');
+}
+function clamStateLabel(state) {
+  return ({ ready: 'Definições atualizadas', updating: 'Atualizando definições…', stale: 'Definições sem atualização confirmada', missing: 'Preparar definições', unavailable: 'Indisponível' })[state.state] || 'Estado desconhecido';
+}
+let protectionLoading = false;
+let monitorReportId = null;
+let monitorFindingId = null;
+async function refreshProtection() {
+  if (protectionLoading) return;
+  protectionLoading = true;
+  try {
+    const data = await optimizationRequest('/api/protection'); const m = data.monitor, c = data.clamav;
+    $('monitor-enabled').checked = m.enabled;
+    $('monitor-state').textContent = !m.enabled ? 'Monitoramento desativado' : m.initializing ? 'Preparando pastas…' : m.running ? 'Analisando arquivo alterado…' : m.warning ? 'Monitoramento com ressalvas' : 'Acompanhando mudanças';
+    $('monitor-summary').textContent = m.currentPath || (m.enabled ? m.roots.length + ' pasta(s) disponível(is) · eventos e conferência periódica' : 'Ative para acompanhar Downloads, Área de Trabalho, inicialização e unidades removíveis reconhecidas pelo Windows.');
+    $('monitor-queued').textContent = m.queued; $('monitor-processed').textContent = m.processed; $('monitor-dropped').textContent = m.dropped;
+    $('monitor-warning').textContent = m.warning || ''; $('monitor-warning').classList.toggle('hidden', !m.warning);
+    $('monitor-note').textContent = m.note;
+    monitorFindingId = m.lastFinding?.operationId;
+    $('monitor-finding').classList.toggle('hidden', !monitorFindingId);
+    if (monitorFindingId) {
+      $('monitor-warning').classList.remove('hidden');
+      $('monitor-warning').textContent = (m.warning ? m.warning + ' ' : '') + m.findings + ' análise(s) com achados nesta sessão. Último: ' + verdictLabel(m.lastFinding.result) + ' · ' + m.lastFinding.path + '. Revise antes de agir.';
+    }
+
+    const roots = $('monitor-roots'); roots.replaceChildren();
+    for (const root of m.roots) { const li = document.createElement('li'); li.textContent = root; roots.append(li); }
+    monitorReportId = m.last?.operationId; $('monitor-report').classList.toggle('hidden', !monitorReportId);
+    $('definitions-state').textContent = c.note + (c.checkedAt ? ' Última conferência: ' + new Date(c.checkedAt).toLocaleString('pt-BR') + '.' : '') + (c.nextAttemptAt ? ' Nova tentativa após ' + new Date(c.nextAttemptAt).toLocaleString('pt-BR') + '.' : '');
+    $('definitions-error').textContent = c.error || '';
+    $('definitions-update').disabled = !c.available || c.state === 'updating';
+    $('clam-state').textContent = clamStateLabel(c); $('clam-detail').textContent = c.note; setDot('clam-dot', c.fresh && c.state !== 'updating');
+  } catch (error) { $('monitor-warning').classList.remove('hidden'); $('monitor-warning').textContent = 'Estado do monitor indisponível: ' + error.message; }
+  finally { protectionLoading = false; }
+}
+$('monitor-enabled').addEventListener('change', async () => {
+  const control = $('monitor-enabled'); control.disabled = true;
+  try { await optimizationRequest('/api/protection/monitor', { enabled: control.checked }); }
+  catch (error) { await showNotice(error.message); }
+  finally { control.disabled = false; await refreshProtection(); }
+});
+$('definitions-update').addEventListener('click', async () => {
+  $('definitions-update').disabled = true;
+  try { await optimizationRequest('/api/clamav/update', {}); }
+  catch (error) { await showNotice(error.message); }
+  finally { await refreshProtection(); }
+});
+$('monitor-report').addEventListener('click', () => { if (monitorReportId) { setView('history'); void openOperation(monitorReportId); } });
+void refreshProtection(); setInterval(() => { void refreshProtection(); }, 2000);
+
+$('monitor-finding').addEventListener('click', async () => {
+  if (!monitorFindingId) return;
+  try { const operation = await optimizationRequest('/api/operations/item?id=' + encodeURIComponent(monitorFindingId)); showThreatPrompt(operation.id, operation.result); }
+  catch (error) { await showNotice(error.message); }
+});

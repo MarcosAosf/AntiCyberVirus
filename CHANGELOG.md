@@ -1,5 +1,15 @@
 # Atualizações
 
+## 0.9.0 — 13/12/2026
+
+- ClamAV selecionado por padrão e disponível no desenvolvimento após preparar o pacote oficial.
+- Atualização de definições com exclusão de execuções concorrentes, teste pelo FreshClam, data de conferência, botão manual, espera após falhas e diagnóstico no painel.
+- Monitoramento opcional por eventos e conferência periódica, com fila serial limitada, espera de estabilidade, recusa de links e preferência persistente.
+- Cobertura explícita para arquivos existentes ao ativar/conectar, períodos com aplicativo fechado, limites e indisponibilidade de eventos.
+- Indicador de fila, arquivos analisados, perdas por limite/falha, último relatório e achados para revisão sem remoção automática.
+- Relatórios com motivos de análise parcial e motores não executados diferenciados de zero achados.
+- Testes de atualização, cancelamento, falhas, estabilidade, fila, links e cobertura.
+
 ## 0.8.0 — 13/12/2026
 
 ### Interface

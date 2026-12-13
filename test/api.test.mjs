@@ -50,6 +50,10 @@ test('API: trabalhos, preferências e limpeza de temporário criado pelo teste',
     throw new Error('Trabalho não terminou.');
   };
   assert.equal((await fetch(url.origin + '/api/optimization/preferences')).status, 403);
+  assert.equal((await fetch(url.origin + '/api/protection')).status, 403);
+  assert.equal((await request('/api/protection')).data.monitor.enabled, false);
+  assert.equal((await request('/api/protection/monitor', { enabled: 'yes' })).status, 400);
+  assert.equal((await request('/api/protection/monitor', { enabled: false })).data.enabled, false);
   assert.equal((await request('/api/cleanup/scan', { scope: 'invalid' })).status, 400);
   assert.equal((await request('/api/optimization/preferences')).data.observation.enabled, false);
   const start = await request('/api/cleanup/scan', { scope: 'temporary', months: 3, tempDays: 7 });
