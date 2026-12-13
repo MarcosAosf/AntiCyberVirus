@@ -34,6 +34,7 @@
 - Instalador por usuário para Windows x64, além do build portátil e do serviço.
 - 18 testes locais aprovados, incluindo API, interface, operações persistentes e quarentena.
 - Workflow Windows para testes e compilação do serviço.
+- Preparação única do runtime Electron antes dos testes paralelos, evitando downloads concorrentes em um checkout limpo.
 - Nova captura do painel e documentação dos recursos e limites.
 
 O instalador gerado localmente permanece sem assinatura digital de publicador. A versão continua experimental e não substitui o Microsoft Defender.
