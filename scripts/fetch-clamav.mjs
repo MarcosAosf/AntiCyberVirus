@@ -1,3 +1,4 @@
+import metadata from '../assets/clamav-package.json' with { type: 'json' };
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, rename, rm, stat } from 'node:fs/promises';
@@ -6,10 +7,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
-const destination = path.join(root, '..', 'vendor', 'clamav-1.5.5.win.x64.zip');
+const destination = path.join(root, '..', 'vendor', metadata.archive);
 const temporary = `${destination}.download`;
-const expected = '90169f5e551010bfbd0208b50d9b2fa8988ef396cccbd46b0cc8cae03e22a4a4';
-const url = 'https://github.com/Cisco-Talos/clamav/releases/download/clamav-1.5.5/clamav-1.5.5.win.x64.zip';
+const expected = metadata.sha256;
+const url = metadata.url;
 
 await mkdir(path.dirname(destination), { recursive: true });
 try {

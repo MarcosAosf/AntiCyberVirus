@@ -1,3 +1,4 @@
+import integrity from './runtime-integrity.cjs';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, stat } from 'node:fs/promises';
@@ -7,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { isSea } from 'node:sea';
 import { randomUUID } from 'node:crypto';
 import { privateDirectory } from './private-directory.mjs';
+import { SnapshotStore } from './scan-snapshot.mjs';
 
 export function nativeWorkerPath() {
   return process.env.ANTICYBERVIRUS_NATIVE_WORKER || (isSea()
@@ -14,11 +16,12 @@ export function nativeWorkerPath() {
     : fileURLToPath(new URL('./dist/AntiCyberVirusClamWorker.exe', import.meta.url)));
 }
 export class ResidentEngine {
-  constructor({ worker = nativeWorkerPath(), launch = spawn, timeout = 180000, startupTimeout = 180000, temporary = path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'AntiCyberVirus', 'EngineTemp') } = {}) {
-    Object.assign(this, { worker, launch, timeout, startupTimeout, temporary });
+  constructor({ worker = nativeWorkerPath(), launch = spawn, timeout = 180000, startupTimeout = 180000, verify = integrity.verifyRuntime, temporary = path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'AntiCyberVirus', 'EngineTemp'), snapshots } = {}) {
+    Object.assign(this, { worker, launch, timeout, startupTimeout, temporary, verify });
     this.state = 'stopped'; this.tail = Promise.resolve(); this.starts = 0; this.scanned = 0; this.failures = []; this.info = null; this.error = null;
+    this.snapshots = snapshots || new SnapshotStore(path.join(temporary, 'Input'));
   }
-  status() { return { available: process.platform === 'win32' && existsSync(this.worker), state: this.state, starts: this.starts, filesScanned: this.scanned, info: this.info, error: this.error, transport: 'private-stdio', pid: this.child?.pid || null }; }
+  status() { return { available: process.platform === 'win32' && existsSync(this.worker), state: this.state, starts: this.starts, filesScanned: this.scanned, info: this.info, error: this.error, cleanupWarning: this.cleanupWarning || null, transport: 'private-stdio', integrity: this.integrity || null, pid: this.child?.pid || null }; }
   async fingerprint(database) {
     return (await Promise.all(['main.cvd', 'main.cld', 'daily.cvd', 'daily.cld', 'bytecode.cvd', 'bytecode.cld'].map(async name => {
       try { const info = await stat(path.join(database, name)); return name + ':' + info.size + ':' + info.mtimeMs; } catch { return ''; }
@@ -30,11 +33,15 @@ export class ResidentEngine {
     if (this.state === 'ready' && this.identity === fingerprint && this.child) return;
     if (this.starting) return this.starting;
     if (this.failures.filter(time => Date.now() - time < 60000).length >= 3) throw new Error('Motor persistente em espera após falhas repetidas.');
-    this.starting = this.start(runtime, database, fingerprint, signal).finally(() => { this.starting = null; });
+    this.starting = this.start(runtime, database, fingerprint, signal).catch(error => {
+      if (this.state === 'loading') { this.state = 'failed'; this.error = error.message; this.failures.push(Date.now()); this.failures = this.failures.slice(-3); }
+      throw error;
+    }).finally(() => { this.starting = null; });
     return this.starting;
   }
   async start(runtime, database, fingerprint, signal) {
     this.close(); this.state = 'loading'; this.error = null;
+    this.integrity = await this.verify(runtime, { signal });
     await privateDirectory(this.temporary);
     signal?.throwIfAborted();
     await new Promise((resolve, reject) => {
@@ -70,9 +77,12 @@ export class ResidentEngine {
             if (message.type === 'fatal') throw new Error(message.error || 'Falha nativa.');
             if (message.type === 'ready' && !settled) {
               if (message.protocol !== 1 || message.engine !== 'ClamAV' || message.version !== '1.5.5' || !Number.isInteger(message.signatures) || message.signatures < 1) throw new Error('Inicialização do motor inválida.');
+              if (message.isolation?.mode !== 'job-limits' || message.isolation.activeProcesses !== 1 || !Number.isInteger(message.isolation.memoryMiB) || message.isolation.memoryMiB < 256 || message.isolation.memoryMiB > 2048 || !Number.isInteger(message.isolation.cpuPercent) || message.isolation.cpuPercent < 1 || message.isolation.cpuPercent > 25) throw new Error('O worker não confirmou os limites de recursos exigidos. Compile ou repare o componente.');
               this.info = message; this.identity = fingerprint; this.state = 'ready'; finish();
             } else if (message.type === 'result' && this.pending && message.id === this.pending.id) {
               if (!['no_detection', 'detection', 'partial', 'scan_error'].includes(message.status)) throw new Error('Veredito nativo inválido.');
+              if (message.status !== 'scan_error' && message.sha256 !== this.pending.sha256) throw new Error('O motor respondeu com uma identidade de conteúdo diferente da cópia autorizada.');
+              if (message.status === 'detection' && (typeof message.label !== 'string' || !message.label.trim() || message.label.length > 4096 || /[\r\n\0]/.test(message.label))) throw new Error('A detecção nativa não contém uma identificação válida.');
               const pending = this.pending; this.pending = null; this.scanned++; pending.resolve(message);
             } else throw new Error('Resposta inesperada do motor.');
           } catch (error) { fail(error); return; }
@@ -84,17 +94,20 @@ export class ResidentEngine {
   }
   scan(file, { runtime, database, signal, expectedSha256 } = {}) {
     const operation = this.tail.then(async () => {
-      await this.ensure(runtime, database, signal); signal?.throwIfAborted();
-      return new Promise((resolve, reject) => {
+      const snapshot = await this.snapshots.create(file, { expectedSha256, signal });
+      try {
+        await this.ensure(runtime, database, signal); signal?.throwIfAborted();
+        return await new Promise((resolve, reject) => {
         const id = randomUUID();
         const finish = action => value => { clearTimeout(timer); signal?.removeEventListener('abort', abort); action(value); };
         const abort = () => this.close(signal.reason || new DOMException('Cancelado.', 'AbortError'));
         const timer = setTimeout(() => this.close(new Error('O arquivo excedeu o tempo de resposta do motor persistente.')), this.timeout);
-        this.pending = { id, resolve: finish(resolve), reject: finish(reject) };
+        this.pending = { id, sha256: snapshot.sha256 || expectedSha256, resolve: finish(resolve), reject: finish(reject) };
         signal?.addEventListener('abort', abort, { once: true });
-        this.child.stdin.write(JSON.stringify({ id, path: file, ...(expectedSha256 ? { expectedSha256 } : {}) }) + '\n', error => { if (error) this.close(error); });
+        this.child.stdin.write(JSON.stringify({ id, path: snapshot.path, expectedSha256: snapshot.sha256 || expectedSha256 }) + '\n', error => { if (error) this.close(error); });
         if (signal?.aborted) abort();
-      });
+        });
+      } finally { await snapshot.release().catch(error => { this.cleanupWarning = 'Uma cópia privada ficou pendente de remoção: ' + error.message; }); }
     });
     this.tail = operation.catch(() => {}); return operation;
   }

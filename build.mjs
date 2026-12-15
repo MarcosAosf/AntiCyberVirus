@@ -18,6 +18,7 @@ await build({
   bundle: true,
   platform: 'node',
   format: 'esm',
+  banner: { js: "import { createRequire as __acvCreateRequire } from 'node:module'; const require = __acvCreateRequire(import.meta.url);" },
   target: 'node26',
   packages: 'external',
   legalComments: 'none',

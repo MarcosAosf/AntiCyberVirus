@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, readFile, mkdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { OperationStore } from '../operations.mjs';
@@ -44,6 +44,15 @@ test('análise incremental confere conteúdo inteiro e invalida cache quando arq
   const full = await scanTarget(file, { cacheDirectory, incremental: false });
   assert.equal(full.static_cache.enabled, false); assert.equal(full.static_cache.hits, 0);
 });
+test('lock de processo reutilizado é recuperado sem encerrar o processo atual', async t => {
+  const root = await fixture(t), directory = path.join(root, 'journal'); await mkdir(directory);
+  await writeFile(path.join(directory, 'service.lock'), JSON.stringify({ pid: process.pid, session: 'previous-session', processStartedAt: Date.now() - 86400000 }));
+  const store = await new OperationStore(directory).initialize();
+  assert.equal(process.kill(process.pid, 0), true);
+  const owner = JSON.parse(await readFile(path.join(directory, 'service.lock'), 'utf8')); assert.equal(owner.session, store.session);
+  await store.close(); await assert.rejects(store.create('scan'), /fechado/);
+});
+
 test('mapa de espaço soma categorias e identifica apenas possíveis duplicados', () => {
   const root = path.resolve('fixtures'), map = new SpaceMap();
   map.add(path.join(root, 'a', 'filme.mp4'), 2 * 1024 * 1024, root);

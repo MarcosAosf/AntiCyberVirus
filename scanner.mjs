@@ -10,7 +10,7 @@ import path from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
 import { getAsset, isSea } from 'node:sea';
 
-export const VERSION = '0.10.0';
+export const VERSION = '0.11.0';
 export const ENGINE_VERSION = '0.3.0';
 const SAMPLE_LIMIT = 16 * 1024 * 1024;
 const MAX_FILES = 100000;
@@ -464,6 +464,7 @@ async function runResidentClamAV(identities, executable, databaseState, { signal
       }
     } catch (error) {
       if (error.name === 'AbortError') { cancelled = true; break; }
+      if (error.code === 'SCAN_LIMIT' || error.code === 'SCAN_CHANGED') { if (warnings.length < 100) warnings.push(file + ': ' + error.message); if (error.code === 'SCAN_CHANGED') errors++; processed++; continue; }
       errors++; warnings.push('Motor persistente interrompido: ' + error.message); break;
     }
     processed++;
@@ -475,6 +476,9 @@ async function runResidentClamAV(identities, executable, databaseState, { signal
 export async function runClamAV(target, { signal, onProgress, identities } = {}) {
   const executable = findClamAV();
   if (!executable) return { status: 'unavailable_or_error', message: 'ClamAV não foi encontrado.' };
+  const allowLegacy = process.platform !== 'win32' || process.env.ANTICYBERVIRUS_ALLOW_LEGACY_CLAMSCAN === '1';
+  const useResident = identities && process.env.ANTICYBERVIRUS_DISABLE_NATIVE_ENGINE !== '1' && residentEngine.status().available;
+  if (!useResident && !allowLegacy) return { status: 'unavailable_or_error', message: 'O worker protegido do ClamAV não está preparado. Execute npm run build:native no desenvolvimento ou repare o aplicativo instalado.' };
   let databaseState;
   try { onProgress?.({ stage: 'clamav-update', current_path: 'Verificando definições oficiais…' }); databaseState = await clamAVManager.ensure(signal); }
   catch (error) {
@@ -482,10 +486,11 @@ export async function runClamAV(target, { signal, onProgress, identities } = {})
     return { status: 'scan_error', message: error.message };
   }
   let residentFailure;
-  if (identities && process.env.ANTICYBERVIRUS_DISABLE_NATIVE_ENGINE !== '1' && residentEngine.status().available) {
+  if (useResident) {
     try { return await runResidentClamAV(identities, executable, databaseState, { signal, onProgress }); }
     catch (error) {
       if (error.name === 'AbortError') return { status: 'cancelled' };
+      if (!allowLegacy) return { status: 'scan_error', message: 'O motor persistente não ficou disponível: ' + error.message, coverage_warnings: ['A análise não foi transferida automaticamente para um processo sem os limites exigidos.'] };
       residentFailure = 'Motor persistente indisponível; usando clamscan: ' + error.message;
     }
   }

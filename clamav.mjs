@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
+import integrity from './runtime-integrity.cjs';
 
 const DAY = 24 * 60 * 60 * 1000;
 export function findClamAV() {
@@ -29,8 +30,8 @@ function execute(executable, args, { signal } = {}) {
 }
 
 export class ClamAVManager {
-  constructor({ directory = clamDatabaseDirectory(), find = findClamAV, run = execute, now = Date.now } = {}) {
-    Object.assign(this, { directory, find, run, now }); this.flight = null;
+  constructor({ directory = clamDatabaseDirectory(), find = findClamAV, run = execute, now = Date.now, verify = process.platform === 'win32' ? integrity.verifyRuntime : async () => ({ state: 'external' }) } = {}) {
+    Object.assign(this, { directory, find, run, now, verify }); this.flight = null; this.integrity = null;
   }
   async saved() { try { return JSON.parse(await readFile(path.join(this.directory, 'update-state.json'), 'utf8')); } catch { return {}; } }
   async status() {
@@ -40,9 +41,9 @@ export class ClamAVManager {
     const databaseReady = ['main', 'daily'].every(base => names.some(name => new RegExp('^' + base + '\\.(cvd|cld)$', 'i').test(name)));
     const age = this.now() - Date.parse(saved.checkedAt || '');
     const fresh = databaseReady && Number.isFinite(age) && age >= 0 && age < DAY;
-    const state = !available ? 'unavailable' : this.flight ? 'updating' : !databaseReady ? 'missing' : fresh ? 'ready' : 'stale';
-    const note = { unavailable: 'ClamAV não foi localizado.', updating: 'Baixando ou verificando definições oficiais…', missing: 'Definições main/daily ausentes; análise ClamAV indisponível.', ready: 'Definições oficiais verificadas pelo FreshClam nas últimas 24 horas.', stale: 'Atualização não confirmada nas últimas 24 horas; cobertura pode estar desatualizada.' }[state];
-    return { available, databaseReady, fresh, state, checkedAt: saved.checkedAt || null, attemptedAt: saved.attemptedAt || null, nextAttemptAt: saved.nextAttemptAt || null, error: saved.error || null, note, database: this.directory };
+    const state = !available ? 'unavailable' : this.integrity?.state === 'failed' ? 'integrity_failed' : this.flight ? 'updating' : !databaseReady ? 'missing' : fresh ? 'ready' : 'stale';
+    const note = { unavailable: 'ClamAV não foi localizado.', integrity_failed: 'Integridade do componente ClamAV inválida; a execução foi impedida. Repare o componente com o pacote oficial.', updating: 'Verificando componentes e definições oficiais…', missing: 'Definições main/daily ausentes; análise ClamAV indisponível.', ready: 'Definições oficiais verificadas pelo FreshClam nas últimas 24 horas.', stale: 'Atualização não confirmada nas últimas 24 horas; cobertura pode estar desatualizada.' }[state];
+    return { available, databaseReady, fresh, state, integrity: this.integrity, checkedAt: saved.checkedAt || null, attemptedAt: saved.attemptedAt || null, nextAttemptAt: saved.nextAttemptAt || null, error: this.integrity?.error || saved.error || null, note, database: this.directory };
   }
   async update({ force = false } = {}) {
     if (this.flight) return this.flight;
@@ -52,6 +53,11 @@ export class ClamAVManager {
   async perform(force) {
     const executable = this.find();
     if (!executable) throw new Error('ClamAV não foi encontrado.');
+    try { this.integrity = await this.verify(path.dirname(executable)); }
+    catch (error) {
+      this.integrity = { state: 'failed', error: error.message, checkedAt: new Date(this.now()).toISOString() };
+      throw integrity.integrityError('O componente ClamAV não passou na verificação de integridade: ' + error.message);
+    }
     const previous = await this.saved();
     const age = this.now() - Date.parse(previous.checkedAt || '');
     const current = await this.status();
@@ -94,6 +100,7 @@ export class ClamAVManager {
     }
     catch (error) {
       signal?.throwIfAborted();
+      if (error.code === 'RUNTIME_INTEGRITY') throw error;
       const state = await this.status();
       if (!state.databaseReady) throw error;
       return { database: this.directory, updated: false, fresh: false, warning: error.message };

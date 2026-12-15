@@ -16,7 +16,7 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 test('ClamAV: atualização única, base completa, confirmação de frescor e cooldown', async t => {
   const root = await fixture(t); let calls = 0, now = Date.now();
-  const manager = new ClamAVManager({ directory: root, find: () => path.join(root, 'clamscan.exe'), now: () => now, run: async () => {
+  const manager = new ClamAVManager({ verify: async () => ({ state: 'fixture' }), directory: root, find: () => path.join(root, 'clamscan.exe'), now: () => now, run: async () => {
     calls++; await pause(20); await writeFile(path.join(root, 'main.cvd'), 'fixture'); await writeFile(path.join(root, 'daily.cvd'), 'fixture'); return { code: 0 };
   } });
   assert.equal((await manager.status()).state, 'missing');
@@ -37,11 +37,11 @@ test('ClamAV: atualização única, base completa, confirmação de frescor e co
 
 test('ClamAV: base incompleta não fica pronta; cancelar análise não interrompe atualização compartilhada', async t => {
   const root = await fixture(t);
-  const incomplete = new ClamAVManager({ directory: root, find: () => 'fixture', run: async () => { await writeFile(path.join(root, 'daily.cvd'), 'fixture'); return { code: 0 }; } });
+  const incomplete = new ClamAVManager({ verify: async () => ({ state: 'fixture' }), directory: root, find: () => 'fixture', run: async () => { await writeFile(path.join(root, 'daily.cvd'), 'fixture'); return { code: 0 }; } });
   await assert.rejects(incomplete.update(), /incompleta/);
   assert.equal((await incomplete.status()).databaseReady, false);
   const directory = path.join(root, 'second'); let finish;
-  const shared = new ClamAVManager({ directory, find: () => 'fixture', run: () => new Promise(resolve => { finish = resolve; }) });
+  const shared = new ClamAVManager({ verify: async () => ({ state: 'fixture' }), directory, find: () => 'fixture', run: () => new Promise(resolve => { finish = resolve; }) });
   const controller = new AbortController(); const scan = shared.ensure(controller.signal);
   while (!finish) await pause(5);
   controller.abort(); await assert.rejects(scan, { name: 'AbortError' }); assert.equal((await shared.status()).state, 'updating');

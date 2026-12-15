@@ -1,0 +1,6 @@
+{
+  "version": "1.5.5",
+  "archive": "clamav-1.5.5.win.x64.zip",
+  "url": "https://github.com/Cisco-Talos/clamav/releases/download/clamav-1.5.5/clamav-1.5.5.win.x64.zip",
+  "sha256": "90169f5e551010bfbd0208b50d9b2fa8988ef396cccbd46b0cc8cae03e22a4a4"
+}

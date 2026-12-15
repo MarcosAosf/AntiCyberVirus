@@ -13,7 +13,7 @@ test('desktop residente: fechar janela preserva serviço, cliente reconecta e wa
   const local = path.join(directory, 'Local'), temp = path.join(directory, 'Temp'), roaming = path.join(directory, 'Roaming');
   for (const folder of [local, temp, roaming]) await mkdir(folder);
   const root = fileURLToPath(new URL('..', import.meta.url)), data = path.join(local, 'AntiCyberVirus');
-  const env = { ...process.env, LOCALAPPDATA: local, TEMP: temp, TMP: temp, APPDATA: roaming, ANTICYBERVIRUS_TEST_LIFETIME: '0', ANTICYBERVIRUS_DISABLE_BUNDLED_CLAMAV: '1', npm_node_execpath: process.execPath }; delete env.ELECTRON_RUN_AS_NODE;
+  const env = { ...process.env, LOCALAPPDATA: local, TEMP: temp, TMP: temp, APPDATA: roaming, ANTICYBERVIRUS_TEST_LIFETIME: '0', ANTICYBERVIRUS_DISABLE_BUNDLED_CLAMAV: '1', ANTICYBERVIRUS_TEST_SOFTWARE_RENDERING: '1', npm_node_execpath: process.execPath }; delete env.ELECTRON_RUN_AS_NODE;
   let app, live;
   t.after(async () => {
     if (app) await app.evaluate(({ app }) => app.emit('before-quit'));

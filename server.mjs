@@ -26,6 +26,8 @@ const scanJobs = new Map();
 const cleanupReports = new Map();
 const cleanupJobs = new Map();
 let cleanupBusy = false;
+let reviewStarting = false;
+let remediationBusy = false;
 const operations = new OperationStore();
 const operationsReady = operations.initialize();
 const cleanupRuns = new Map();
@@ -35,7 +37,7 @@ let shuttingDown = false;
 let scanStarting = false;
 let monitorChanging = false;
 const monitor = new FileMonitor({
-  busy: () => scanStarting || activeScans.size > 0 || cleanupBusy,
+  busy: () => scanStarting || activeScans.size > 0 || cleanupBusy || remediationBusy || shuttingDown,
   scan: async (target, signal) => {
     const job = await beginScan(target, { title: 'Monitoramento · arquivo alterado', clamav: true, signal });
     await job.completion;
@@ -44,6 +46,7 @@ const monitor = new FileMonitor({
   },
 });
 async function beginScan(target, { title, defender = false, clamav = false, incremental = true, signal } = {}) {
+  if (shuttingDown) throw new Error('O serviço está encerrando.');
   if (scanStarting || activeScans.size) throw new Error('Já existe uma varredura em andamento.');
   scanStarting = true;
   try {
@@ -51,7 +54,7 @@ async function beginScan(target, { title, defender = false, clamav = false, incr
     const id = operation.id;
     const job = { id, status: 'running', progress: { files_scanned: 0, files_discovered: 0, errors_count: 0, current_path: '', roots: [] }, result: null, error: null, controller: new AbortController() };
     const abort = () => job.controller.abort();
-    if (signal?.aborted) abort(); else signal?.addEventListener('abort', abort, { once: true });
+    if (signal?.aborted || shuttingDown) abort(); else signal?.addEventListener('abort', abort, { once: true });
     scanJobs.set(id, job); activeScans.set(id, job);
     job.completion = scanTarget(target, {
       defender, clamav, incremental, signal: job.controller.signal,
@@ -98,6 +101,7 @@ async function readJson(req) {
     text += chunk;
     if (text.length > 262144) throw new Error('Corpo da requisição muito grande.');
   }
+  if (shuttingDown) throw Object.assign(new Error('O serviço está encerrando.'), { statusCode: 503 });
   return JSON.parse(text || '{}');
 }
 
@@ -150,7 +154,7 @@ async function handleRequest(req, res) {
   }
   if (req.method === 'POST' && url.pathname === '/api/service/shutdown') {
     await readJson(req);
-    if (activeScans.size || scanStarting || cleanupBusy || [...cleanupJobs.values()].some(job => job.status === 'running')) return send(res, 409, JSON.stringify({ error: 'Há uma operação em andamento. Aguarde ou cancele a análise; uma limpeza precisa confirmar o lote atual antes de encerrar.' }));
+    if (activeScans.size || scanStarting || cleanupBusy || remediationBusy || reviewStarting || [...cleanupJobs.values()].some(job => job.status === 'running')) return send(res, 409, JSON.stringify({ error: 'Há uma operação em andamento. Aguarde ou cancele a análise; limpeza, quarentena e restauração precisam confirmar o resultado antes de encerrar.' }));
     send(res, 202, JSON.stringify({ status: 'stopping' }));
     setImmediate(() => { void shutdownService(); }); return;
   }
@@ -208,7 +212,7 @@ async function handleRequest(req, res) {
     let operation;
     try { operation = await operations.create('cleanup', { title: 'Limpeza revisada', sourceId: body.scanId, progress: { total: selected.length, processed: 0, moved: 0, failed: 0, bytes: 0 } }); }
     catch (error) { cleanupBusy = false; throw error; }
-    const control = { cancelled: false }; cleanupRuns.set(operation.id, control);
+    const control = { cancelled: shuttingDown }; cleanupRuns.set(operation.id, control);
     void runCleanup(operation.id, selected, report, control);
     return send(res, 202, JSON.stringify({ id: operation.id, status: 'running' }));
   }
@@ -220,10 +224,14 @@ async function handleRequest(req, res) {
     try {
       const body = await readJson(req);
       if (!['all', 'temporary', 'files', 'programs'].includes(body.scope) || ![3, 6, 12].includes(body.months ?? 3) || ![7, 14, 30].includes(body.tempDays ?? 7)) return send(res, 400, JSON.stringify({ error: 'Critérios de otimização inválidos.' }));
-      if ([...cleanupJobs.values()].some(job => job.status === 'running')) return send(res, 409, JSON.stringify({ error: 'Já existe uma análise de otimização em andamento.' }));
-      const operation = await operations.create('review', { title: body.scope === 'programs' ? 'Revisão de programas' : 'Análise de espaço e limpeza', criteria: { scope: body.scope, months: body.months ?? 3, tempDays: body.tempDays ?? 7 } });
+      if (reviewStarting || [...cleanupJobs.values()].some(job => job.status === 'running')) return send(res, 409, JSON.stringify({ error: 'Já existe uma análise de otimização em andamento.' }));
+      reviewStarting = true;
+      let operation;
+      try { operation = await operations.create('review', { title: body.scope === 'programs' ? 'Revisão de programas' : 'Análise de espaço e limpeza', criteria: { scope: body.scope, months: body.months ?? 3, tempDays: body.tempDays ?? 7 } }); }
+      finally { reviewStarting = false; }
       const id = operation.id;
       const job = { id, status: 'running', progress: {}, result: null, controller: new AbortController() };
+      if (shuttingDown) job.controller.abort();
       cleanupJobs.set(id, job);
       (async () => {
         try {
@@ -318,6 +326,8 @@ async function handleRequest(req, res) {
   if (req.method === 'POST' && ['/api/quarantine', '/api/quarantine/restore'].includes(url.pathname)) {
     const body = await readJson(req).catch(() => null);
     if (!body) return send(res, 400, JSON.stringify({ error: 'Solicitação inválida.' }));
+    if (remediationBusy) return send(res, 409, JSON.stringify({ error: 'Uma quarentena ou restauração está em andamento. Aguarde a confirmação.' }));
+    remediationBusy = true;
     try {
       if (url.pathname.endsWith('/restore')) return send(res, 200, JSON.stringify(await restoreQuarantined(body.id, body.destination)));
       const job = scanJobs.get(body.scanId) || (operations.get(body.scanId)?.kind === 'scan' ? operations.get(body.scanId) : null);
@@ -329,6 +339,7 @@ async function handleRequest(req, res) {
       const result = await quarantineFinding(finding.path, finding.sha256, finding.local_signature?.label || finding.own_engine?.verdict || 'AntiCyberVirus');
       return send(res, 200, JSON.stringify(result));
     } catch (error) { return send(res, 409, JSON.stringify({ error: error.message })); }
+    finally { remediationBusy = false; }
   }
   if (req.method === 'GET' && url.pathname === '/api/scan/status') {
     const job = scanJobs.get(url.searchParams.get('id'));
@@ -368,7 +379,7 @@ async function handleRequest(req, res) {
   }
   send(res, 404, JSON.stringify({ error: 'Rota não encontrada.' }));
 }
-const server = createServer((req, res) => { void handleRequest(req, res).catch(error => { if (!res.headersSent && !res.destroyed) send(res, 500, JSON.stringify({ error: error.message })); }); });
+const server = createServer((req, res) => { void handleRequest(req, res).catch(error => { if (!res.headersSent && !res.destroyed) send(res, error.statusCode || 500, JSON.stringify({ error: error.message })); }); });
 
 let port = 0;
 server.on('listening', () => {
@@ -391,7 +402,7 @@ async function shutdownService(code = 0) {
   for (const control of cleanupRuns.values()) control.cancelled = true;
   try {
     // Shutdown from the UI refuses active work. Signal handling only stops at confirmed batch boundaries.
-    while (cleanupBusy) await new Promise(resolve => setTimeout(resolve, 100));
+    while (cleanupBusy || remediationBusy) await new Promise(resolve => setTimeout(resolve, 100));
     await monitor.close(); residentEngine.close(); await clamAVManager.close();
     await Promise.allSettled([...activeScans.values()].map(job => job.completion));
     await operations.close();

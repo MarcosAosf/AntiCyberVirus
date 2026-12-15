@@ -1,12 +1,14 @@
 # Plano técnico do AntiCyberVirus
 
-## Estado atual — 0.10.0
+## Estado atual — 0.11.0
 
 O desktop possui processo de proteção residente por usuário, sessão local privada, reconexão, ícone de bandeja e recuperação supervisionada. O ClamAV oficial pode operar em worker persistente por stdio privado, com verificação de conteúdo, base recarregada após atualização e alternativa explícita por clamscan. A fila e o último inventário do monitor são persistidos atomicamente para repetir apenas análises de leitura. O painel oferece progresso real por arquivo, cobertura e estados de motor/serviço.
 
 Ainda não há serviço privilegiado do SCM, minifiltro de bloqueio por acesso, provedor AMSI registrado, autoproteção contra a mesma conta ou administrador, instalador assinado ou avaliação independente de eficácia. O projeto não registra um antivírus substituto na Segurança do Windows e não desativa o Defender.
 
-Próximas etapas: cobertura de compactados e conteúdo inacessível, isolamento de snapshots, políticas verificáveis, métricas de falsos positivos e atualizações autenticadas do próprio aplicativo. Componentes de bloqueio exigem laboratório Windows/WDK e cadeia de assinatura antes de instalação no endpoint em uso.
+A versão 0.11 acrescenta verificação de integridade do runtime oficial, snapshots privados, validação da identidade de resposta e limites por Job Object Windows. Criptografia e limites de cobertura não são considerados malware automaticamente. Esses controles não equivalem a isolamento de rede ou AppContainer.
+
+Próximas etapas: AppContainer para reduzir permissões do parser, políticas verificáveis, métricas de falsos positivos e atualizações autenticadas do próprio aplicativo. Componentes de bloqueio exigem laboratório Windows/WDK e cadeia de assinatura antes de instalação no endpoint em uso.
 
 ## Plano original — versão 0.7.3
 

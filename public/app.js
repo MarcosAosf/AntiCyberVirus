@@ -126,7 +126,7 @@ async function refreshStatus() {
     setDot('defender-dot', dRealtime);
     $('clam-state').textContent = clamStateLabel(data.clamav);
     $('clam-detail').textContent = data.clamav.note;
-    setDot('clam-dot', data.clamav.fresh && data.clamav.state !== 'updating');
+    setDot('clam-dot', data.clamav.fresh && data.clamav.state === 'ready');
     $('local-state').textContent = 'Local e privada';
     $('local-detail').textContent = 'SHA-256, assinaturas e heurísticas';
     setDot('local-dot', true);
@@ -679,7 +679,7 @@ function engineResultLabel(engine, count = 0) {
   return label + (['completed', 'no_detection', 'detection'].includes(engine.status) ? ' · ' + count + ' achado(s)' : '') + (engine.message ? ' · ' + engine.message : '') + (engine.definitions_fresh === false ? ' · definições desatualizadas' : '');
 }
 function clamStateLabel(state) {
-  return ({ ready: 'Definições atualizadas', updating: 'Atualizando definições…', stale: 'Definições sem atualização confirmada', missing: 'Preparar definições', unavailable: 'Indisponível' })[state.state] || 'Estado desconhecido';
+  return ({ integrity_failed: 'Integridade inválida', ready: 'Definições atualizadas', updating: 'Atualizando definições…', stale: 'Definições sem atualização confirmada', missing: 'Preparar definições', unavailable: 'Indisponível' })[state.state] || 'Estado desconhecido';
 }
 let protectionLoading = false;
 let monitorReportId = null;
@@ -709,8 +709,10 @@ async function refreshProtection() {
     $('definitions-state').textContent = c.note + (c.checkedAt ? ' Última conferência: ' + new Date(c.checkedAt).toLocaleString('pt-BR') + '.' : '') + (c.nextAttemptAt ? ' Nova tentativa após ' + new Date(c.nextAttemptAt).toLocaleString('pt-BR') + '.' : '');
     $('definitions-error').textContent = c.error || '';
     if (data.engine?.state === 'ready') $('definitions-state').textContent += ' Motor persistente carregado · ' + (data.engine.info?.signatures || 0).toLocaleString('pt-BR') + ' assinaturas · ' + data.engine.filesScanned + ' arquivo(s) processados.';
+    if (data.engine?.info?.isolation?.mode === 'job-limits') $('definitions-state').textContent += ' Limites do motor: ' + data.engine.info.isolation.memoryMiB + ' MiB de memória e ' + data.engine.info.isolation.cpuPercent + '% da capacidade total de CPU.';
+    if (data.engine?.cleanupWarning) $('definitions-error').textContent += ' ' + data.engine.cleanupWarning;
     $('definitions-update').disabled = !c.available || c.state === 'updating';
-    $('clam-state').textContent = clamStateLabel(c); $('clam-detail').textContent = c.note; setDot('clam-dot', c.fresh && c.state !== 'updating');
+    $('clam-state').textContent = clamStateLabel(c); $('clam-detail').textContent = c.note; setDot('clam-dot', c.fresh && c.state === 'ready');
   } catch (error) { $('monitor-warning').classList.remove('hidden'); $('monitor-warning').textContent = 'Estado do monitor indisponível: ' + error.message; }
   finally { protectionLoading = false; }
 }

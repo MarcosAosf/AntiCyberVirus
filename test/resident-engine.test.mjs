@@ -19,15 +19,15 @@ async function fixture(t, settings = {}) {
       if (buffer.includes('\n')) {
         const message = JSON.parse(buffer.trim()); buffer = '';
         if (settings.crash) queueMicrotask(() => child.emit('exit', 2));
-        else if (!settings.hang) queueMicrotask(() => child.stdout.write(JSON.stringify({ type: 'result', id: message.id, status: 'no_detection', sha256: message.expectedSha256 }) + '\n'));
+        else if (!settings.hang) queueMicrotask(() => child.stdout.write(JSON.stringify({ type: 'result', id: message.id, status: 'no_detection', sha256: settings.wrongHash ? '0'.repeat(64) : message.expectedSha256 }) + '\n'));
       }
       callback();
     } });
     children.push(child);
-    queueMicrotask(() => child.stdout.write(JSON.stringify({ type: 'ready', protocol: 1, engine: 'ClamAV', version: settings.version || '1.5.5', signatures: 10 }) + '\n'));
+    queueMicrotask(() => child.stdout.write(JSON.stringify({ type: 'ready', protocol: 1, engine: 'ClamAV', version: settings.version || '1.5.5', signatures: 10, isolation: settings.badPolicy ? {} : { mode: 'job-limits', activeProcesses: 1, memoryMiB: 2048, cpuPercent: 25 } }) + '\n'));
     return child;
   };
-  const engine = new ResidentEngine({ worker: 'fixture', launch, temporary: path.join(root, 'temp'), timeout: settings.timeout || 1000 });
+  const engine = new ResidentEngine({ worker: 'fixture', launch, verify: async () => ({ state: 'fixture' }), snapshots: { create: async (file, options) => ({ path: file, sha256: options.expectedSha256 || 'a'.repeat(64), release: async () => {} }) }, temporary: path.join(root, 'temp'), timeout: settings.timeout || 1000 });
   const options = { runtime: root, database: root };
   t.after(async () => { engine.close(); await engine.tail; assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('acv-resident-test-')); await rm(root, { recursive: true, force: true }); });
   return { engine, root, options, children };
@@ -60,4 +60,14 @@ test('falha de processo é informada e reinícios repetidos têm limite', async 
   const { engine, options } = await fixture(t, { crash: true });
   for (let n = 0; n < 3; n++) await assert.rejects(engine.scan('one', options), /encerrou/);
   await assert.rejects(engine.scan('four', options), /falhas repetidas/);
+});
+test('worker sem limites confirmados não recebe conteúdo para análise', async t => {
+  const { engine, options } = await fixture(t, { badPolicy: true });
+  await assert.rejects(engine.scan('one', options), /limites de recursos/);
+  assert.equal(engine.status().filesScanned, 0);
+});
+test('resposta com hash diferente da cópia autorizada não vira resultado limpo', async t => {
+  const { engine, options } = await fixture(t, { wrongHash: true });
+  await assert.rejects(engine.scan('one', options), /identidade de conteúdo/);
+  assert.equal(engine.status().filesScanned, 0);
 });

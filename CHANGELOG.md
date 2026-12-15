@@ -1,5 +1,16 @@
 # Atualizações
 
+## 0.11.0 — 14/12/2026
+
+- Manifesto de integridade para 33 executáveis, bibliotecas e certificados oficiais do ClamAV, com recusa de componentes alterados, redirecionados ou extras.
+- Análise sobre cópias privadas verificadas por SHA-256, sem bloquear o arquivo original durante o processamento nativo.
+- Job Object Windows com 2 GiB de memória, 25% da CPU total, prioridade abaixo do normal e criação de processos filhos impedida.
+- Worker sem limites confirmados ou com resposta de conteúdo divergente é rejeitado; ausência de fallback automático sem limites.
+- Conteúdo criptografado e limites de análise são classificados como cobertura parcial.
+- Lock de histórico considera identidade de criação do processo e não confunde PID reutilizado com serviço ativo; gravações tardias após encerramento são recusadas.
+- Encerramento aguarda quarentena/restauração e protege a reserva de início de operações.
+- Testes sequenciais, renderização de software nas fixtures e sondagem real dos limites Windows sem carregar bases de malware.
+
 ## 0.10.0 — 13/12/2026
 
 - Processo residente por usuário separado da janela, sessão privada autenticada, ícone de bandeja, reconexão e recuperação supervisionada de falhas.

@@ -62,6 +62,8 @@ internal static class ClamWorker {
         IntPtr engine = IntPtr.Zero; EngineFree free = null;
         Console.InputEncoding = new UTF8Encoding(false, true); Console.OutputEncoding = new UTF8Encoding(false);
         try {
+            var isolation = EngineIsolation.Apply();
+            if (args.Length == 1 && args[0] == "--probe-limits") { Emit(new { type="probe", policy=isolation, childProcessBlocked=EngineIsolation.ProbeChildLimit() }); return 0; }
             if (args.Length != 3) throw new InvalidDataException("Expected runtime, database and private temporary directories.");
             string runtime = AbsoluteDirectory(args[0]), database = AbsoluteDirectory(args[1]), temporary = AbsoluteDirectory(args[2]);
             if (!SetDefaultDllDirectories(0x800 | 0x400) || AddDllDirectory(runtime) == IntPtr.Zero) throw new InvalidOperationException("Unable to restrict native library search.");
@@ -85,7 +87,7 @@ internal static class ClamWorker {
             Check(Bind<Load>(library, "cl_load")(Utf8(database), engine, out signatures, 0x2 | 0x8 | 0x2000 | 0x1000), error);
             Check(Bind<Compile>(library, "cl_engine_compile")(engine), error);
             var scan = Bind<Scan>(library, "cl_scanfile");
-            Emit(new { type="ready", protocol=1, engine="ClamAV", version=version, signatures=signatures });
+            Emit(new { type="ready", protocol=1, engine="ClamAV", version=version, signatures=signatures, isolation=isolation });
             string line;
             while ((line = ReadMessage()) != null) {
                 string id = null;
@@ -107,11 +109,11 @@ internal static class ClamWorker {
                             Emit(new { type="result", id=id, status="scan_error", error="File changed since static analysis.", sha256=digest });
                             continue;
                         }
-                        var options = new Options { general=0x4, parse=0x1fff, heuristic=0x4 };
+                        var options = new Options { general=0x4, parse=0x1fff, heuristic=0x4 | 0x40 | 0x80 };
                         IntPtr name; uint scanned;
                         int code = scan(Utf8(file), out name, out scanned, engine, ref options);
                         string label = Text(name);
-                        bool limited = label.StartsWith("Heuristics.Limits.Exceeded", StringComparison.Ordinal);
+                        bool limited = label.StartsWith("Heuristics.Limits.Exceeded", StringComparison.Ordinal) || label.StartsWith("Heuristics.Encrypted", StringComparison.Ordinal);
                         Emit(new { type="result", id=id, code=code, status=limited ? "partial" : code==0 ? "no_detection" : code==1 ? "detection" : "scan_error", label=label, error=code>1 ? Text(error(code)) : null, sha256=digest, bytes=locked.Length });
                     }
                 } catch (Exception failure) { Emit(new { type="result", id=id, status="scan_error", error=failure.Message }); }

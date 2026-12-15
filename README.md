@@ -1,6 +1,6 @@
 # AntiCyberVirus
 
-Aplicativo desktop experimental para Windows com análise local de arquivos, limpeza revisável e um painel de acompanhamento em português. **Versão atual: 0.10.0.**
+Aplicativo desktop experimental para Windows com análise local de arquivos, limpeza revisável e um painel de acompanhamento em português. **Versão atual: 0.11.0.**
 
 > Complementa a proteção do Windows. Não substitui o Microsoft Defender nem oferece proteção própria em tempo real.
 
@@ -8,10 +8,22 @@ Aplicativo desktop experimental para Windows com análise local de arquivos, lim
 
 *Captura real da interface em ambiente de teste, com arquivos descartáveis e resultados ilustrativos. Não representa uma avaliação de eficácia antivírus.*
 
-## Novidades da versão 0.10.0
+## Novidades da versão 0.11.0
+
+- **Integridade dos componentes oficiais:** executáveis, bibliotecas e certificados são conferidos contra um manifesto de 33 componentes gerado do ZIP oficial fixado por SHA-256. Conteúdo alterado, links e bibliotecas/certificados extras impedem a execução. O manifesto é incorporado ao serviço compilado e ao desktop.
+- **Cópias privadas para análise:** o processo principal prepara uma cópia limitada, verifica seu SHA-256 contra a análise estática e entrega somente essa cópia ao worker. O original fica livre para uso; uma mudança no conteúdo impede atribuição indevida de veredito. Cópias são removidas após o resultado, com novas tentativas breves se ainda houver um bloqueio de arquivo.
+- **Orçamento do motor no Windows:** Job Object limita o worker a 2 GiB de memória, 25% da capacidade total de CPU, prioridade abaixo do normal e um processo ativo. O processo não pode criar filhos. Esses limites não constituem isolamento de rede ou AppContainer.
+- **Sem rebaixamento silencioso:** um worker que não confirma seus limites ou responde com outro SHA-256 é rejeitado. Falhas na preparação não transferem automaticamente a análise para um processo sem os limites exigidos. O modo legado por clamscan exige configuração explícita no Windows (`ANTICYBERVIRUS_ALLOW_LEGACY_CLAMSCAN=1`) e não fornece esses limites.
+- **Cobertura de conteúdo inacessível:** limites de tamanho/expansão e arquivos compactados/documentos criptografados são apresentados como cobertura parcial, sem transformar criptografia ou excesso de tamanho, por si só, em malware.
+- **Recuperação e encerramento:** a identificação do dono do histórico inclui criação do processo para detectar reutilização de PID. Fechar um registro não permite gravações posteriores; quarentena/restauração em andamento impedem o desligamento do serviço.
+- **Testes com menor concorrência:** suíte sequencial e renderização por software nas janelas de teste. O worker de sondagem é compilado separadamente para não substituir um componente em uso pelo aplicativo.
+
+O projeto continua sem bloqueio antes da execução, sem isolamento de rede do worker e sem avaliação independente de eficácia. Os limites de recursos são aplicados somente ao worker nativo, não aos outros aplicativos do computador.
+
+## Recursos da versão 0.10.0
 
 - **Processo de proteção residente por usuário:** separado da janela, com reconexão autenticada por sessão privada, ícone próximo ao relógio, opção de iniciar com o Windows e recuperação supervisionada após falha. Fechar a janela a oculta; o menu do ícone oferece encerramento explícito. Não é um serviço privilegiado do SCM nem bloqueio por acesso.
-- **ClamAV persistente:** worker Windows x64 usando `libclamav` oficial 1.5.5, carregando a base uma vez e recebendo solicitações por canais privados de entrada/saída. Não abre porta de rede para o motor. Mudanças nas definições recarregam o processo no próximo uso. Se a preparação falhar, o relatório informa a alternativa por `clamscan`.
+- **ClamAV persistente:** worker Windows x64 usando `libclamav` oficial 1.5.5, carregando a base uma vez e recebendo solicitações por canais privados de entrada/saída. Não abre porta de rede para o motor. Mudanças nas definições recarregam o processo no próximo uso. Na versão 0.11, falhas no worker não acionam automaticamente a alternativa sem limites por `clamscan`.
 - **Identidade do conteúdo:** o worker confere SHA-256 e mantém um bloqueio de leitura durante a análise nativa. Mudanças em relação à análise estática impedem atribuir o veredito ao novo conteúdo. Achados externos sem identidade estável não são oferecidos para quarentena.
 - **Fila e inventário preservados:** snapshots atômicos com sincronização em disco, recuperação de pendências e conferência de mudanças desde o último inventário dentro dos limites. Somente análises de leitura podem ser repetidas na recuperação; limpezas nunca são retomadas automaticamente.
 - **Progresso do motor:** contagem e percentual por arquivo no ClamAV persistente, quantidade de assinaturas carregadas e estado do processo no painel.
@@ -59,6 +71,7 @@ Requisitos de desenvolvimento: Windows x64, .NET Framework 4.x (compilador `csc.
 ```powershell
 npm ci
 npm run prepare:clamav
+npm run build:native
 npm run desktop
 ```
 
@@ -77,8 +90,8 @@ Também é possível abrir pelo arquivo `start-desktop.cmd` após instalar as de
 Artefatos gerados localmente:
 
 - Serviço: `dist/AntiCyberVirusService.exe`.
-- Portátil: `dist-desktop/AntiCyberVirus-0.10.0-x64.exe`.
-- Instalador: `dist-desktop/AntiCyberVirus-Setup-0.10.0-x64.exe`.
+- Portátil: `dist-desktop/AntiCyberVirus-0.11.0-x64.exe`.
+- Instalador: `dist-desktop/AntiCyberVirus-Setup-0.11.0-x64.exe`.
 
 Os executáveis locais ainda estão **sem assinatura digital de publicador**. A assinatura depende da configuração de um certificado de publicação. O build não publica nem instala o aplicativo automaticamente. Instaladores e pacotes de terceiros não são armazenados no histórico Git.
 
@@ -119,7 +132,7 @@ Os dados ficam no perfil local do usuário:
 | `monitor.json` | Preferência local do monitoramento |
 | `monitor-queue.json` e `monitor-baseline.json` | Pendências e último inventário para recuperação de análises |
 | `runtime/session.json` | Sessão local privada para a interface reconectar ao processo residente |
-| `EngineTemp/` | Temporários do motor nativo com acesso restrito |
+| `EngineTemp/` | Temporários do motor e cópias privadas de análise; acesso restrito |
 | `Desktop/ClamAV/database/update-state.json` | Conferências e falhas de atualização no desktop |
 | `operations/` | Últimas 60 operações e seus resultados |
 | `optimization.json` | Exceções, observação opcional e resumos de limpezas |
@@ -143,7 +156,9 @@ Na auditoria local de 13/12/2026, a atualização de `tar` para a série 8 remov
 
 ## Validação e documentação
 
-A versão 0.10.0 acrescenta testes do motor persistente, recuperação da fila, sessão privada, fechamento de janela e recuperação após falha. A versão 0.9.0 passou em **23 testes locais**, incluindo atualização/cancelamento do ClamAV, fila e estabilidade do monitor, limites e cobertura, além dos testes anteriores, cobrindo API, interface adaptável, recarga durante limpeza, relatório agrupado, exportação, recuperação após interrupção, cache por conteúdo e integridade da quarentena. Os testes Windows usam diretórios isolados e arquivos descartáveis criados pelo próprio teste. O ClamAV oficial foi executado com definições reais sobre um arquivo benigno e sobre um arquivo descartável acima do limite de tamanho; limites de cobertura não são classificados como malware. Os testes simulados de atualização não substituem esse teste de integração nem uma avaliação independente de eficácia.
+A versão 0.11.0 foi validada com **40 testes locais no Windows**, instalação limpa das dependências e execução do serviço compilado com o ClamAV oficial. O estado e os próximos passos estão em [RETOMADA.md](RETOMADA.md).
+
+A versão 0.11.0 acrescenta testes de integridade, snapshots, orçamento do processo, rejeição de respostas com outro SHA-256 e reutilização de PID. A versão 0.10.0 acrescentou testes do motor persistente, recuperação da fila, sessão privada, fechamento de janela e recuperação após falha. A versão 0.9.0 passou em **23 testes locais**, incluindo atualização/cancelamento do ClamAV, fila e estabilidade do monitor, limites e cobertura, além dos testes anteriores, cobrindo API, interface adaptável, recarga durante limpeza, relatório agrupado, exportação, recuperação após interrupção, cache por conteúdo e integridade da quarentena. Os testes Windows usam diretórios isolados e arquivos descartáveis criados pelo próprio teste. O ClamAV oficial foi executado com definições reais sobre um arquivo benigno e sobre um arquivo descartável acima do limite de tamanho; limites de cobertura não são classificados como malware. Os testes simulados de atualização não substituem esse teste de integração nem uma avaliação independente de eficácia.
 
 O [workflow Windows](https://github.com/MarcosAosf/AntiCyberVirus/actions/workflows/test.yml) executa os testes e compila o serviço em pushes e pull requests. Isso não equivale a um teste de eficácia contra malware.
 

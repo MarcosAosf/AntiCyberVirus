@@ -10,9 +10,12 @@ async function connect(directory, { timeout = 1500 } = {}) {
     const record = JSON.parse(await readFile(filename, 'utf8'));
     const url = new URL(record.url), token = url.searchParams.get('token');
     if (record.protocol !== 1 || record.product !== 'AntiCyberVirus' || !Number.isInteger(record.pid) || record.pid <= 0 || !/^[a-f0-9-]{36}$/.test(record.session) || url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.port || url.pathname !== '/' || !/^[A-Za-z0-9_-]{32,128}$/.test(token || '') || url.username || url.password || url.hash) return null;
-    const response = await fetch(url.origin + '/api/session', { headers: { 'x-anticybervirus-token': token }, signal: AbortSignal.timeout(timeout) });
+    const response = await fetch(url.origin + '/api/session', { headers: { 'x-anticybervirus-token': token }, signal: AbortSignal.timeout(timeout), redirect: 'error' });
     if (!response.ok) return null;
-    const live = await response.json();
+    if (!response.headers.get('content-type')?.startsWith('application/json') || Number(response.headers.get('content-length') || 0) > 16384) return null;
+    let body = '';
+    for await (const chunk of response.body) { body += Buffer.from(chunk).toString('utf8'); if (Buffer.byteLength(body) > 16384) throw new Error('Resposta da sessão acima do limite.'); }
+    const live = JSON.parse(body);
     if (live.session !== record.session || live.pid !== record.pid || live.product !== record.product || live.protocol !== 1) return null;
     return { ...record, token, origin: url.origin };
   } catch { return null; }

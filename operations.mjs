@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, writeFile, rename, unlink, open } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile, rename, unlink, open, lstat } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import { processStartedAt } from './process-identity.mjs';
 
 const TERMINAL = new Set(['completed', 'cancelled', 'failed', 'interrupted']);
 const ID = /^[a-f0-9-]{36}$/;
@@ -9,12 +10,14 @@ export const dataDirectory = () => path.join(process.env.LOCALAPPDATA || path.jo
 
 // One service owns the journal. Recovery never resumes a destructive operation.
 export class OperationStore {
-  constructor(directory = path.join(dataDirectory(), 'operations')) {
+  constructor(directory = path.join(dataDirectory(), 'operations'), { processBirth = processStartedAt } = {}) {
     this.directory = directory;
     this.records = new Map();
     this.queue = Promise.resolve();
     this.warning = null;
     this.session = randomUUID();
+    this.processBirth = processBirth;
+    this.closing = false; this.closed = false;
   }
   async initialize() {
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
@@ -22,14 +25,26 @@ export class OperationStore {
     try { this.lock = await open(lock, 'wx', 0o600); }
     catch (error) {
       if (error.code !== 'EEXIST') throw error;
-      const owner = JSON.parse(await readFile(lock, 'utf8'));
+      const lockInfo = await lstat(lock);
+      if (!lockInfo.isFile() || lockInfo.isSymbolicLink() || lockInfo.size > 16384) throw new Error('O registro de coordenação do serviço é inválido. Ele foi preservado.');
+      let owner;
+      try { owner = JSON.parse(await readFile(lock, 'utf8')); }
+      catch { throw new Error('O registro de coordenação está incompleto. Feche as instâncias do aplicativo antes de reparar esse registro.'); }
+      if (!Number.isInteger(owner.pid) || owner.pid <= 0) throw new Error('O registro de coordenação não identifica um processo válido.');
       let alive = true;
       try { process.kill(owner.pid, 0); } catch (failure) { if (failure.code === 'ESRCH') alive = false; }
+      if (alive) {
+        const birth = await this.processBirth(owner.pid);
+        // A PID can be reused after exit or reboot. It is not proof of the original lock owner.
+        if (Number.isFinite(birth) && (Number.isFinite(owner.processStartedAt) ? Math.abs(birth - owner.processStartedAt) > 10000 : birth > lockInfo.mtimeMs + 10000)) alive = false;
+        else { try { process.kill(owner.pid, 0); } catch (failure) { if (failure.code === 'ESRCH') alive = false; } }
+      }
       if (alive) throw new Error('Outro serviço do AntiCyberVirus está usando o histórico. Abra a janela já existente.');
       await unlink(lock);
       this.lock = await open(lock, 'wx', 0o600);
     }
-    await this.lock.writeFile(JSON.stringify({ pid: process.pid, session: this.session }));
+    await this.lock.writeFile(JSON.stringify({ pid: process.pid, session: this.session, processStartedAt: Date.now() - process.uptime() * 1000 }));
+    await this.lock.sync();
     for (const name of await readdir(this.directory)) {
       if (!ID.test(name.replace(/\.json$/, '')) || !name.endsWith('.json')) continue;
       try {
@@ -54,8 +69,14 @@ export class OperationStore {
     return this;
   }
   async close() {
+    this.closing = true;
     await this.queue;
-    if (this.lock) { await this.lock.close(); this.lock = null; await unlink(path.join(this.directory, 'service.lock')).catch(() => {}); }
+    if (this.lock) {
+      await this.lock.close(); this.lock = null;
+      const filename = path.join(this.directory, 'service.lock');
+      try { const owner = JSON.parse(await readFile(filename, 'utf8')); if (owner.session === this.session) await unlink(filename); } catch { /* Never remove an unrelated owner or a damaged record on close. */ }
+    }
+    this.closed = true;
   }
   async write(record) {
     const filename = path.join(this.directory, `${record.id}.json`);
@@ -66,6 +87,7 @@ export class OperationStore {
     await rename(temporary, filename);
   }
   mutate(action) {
+    if (this.closing || this.closed) return Promise.reject(new Error('O histórico de operações está encerrando ou já foi fechado.'));
     const operation = this.queue.then(action);
     this.queue = operation.catch(() => {});
     return operation;
@@ -89,6 +111,7 @@ export class OperationStore {
     });
   }
   checkpoint(id, progress) {
+    if (this.closing || this.closed) return;
     const previous = this.records.get(id);
     if (!previous || previous.status !== 'running') return;
     previous.progress = structuredClone(progress);

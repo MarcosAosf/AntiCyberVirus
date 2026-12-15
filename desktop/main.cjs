@@ -2,6 +2,9 @@ const { app, BrowserWindow, dialog, ipcMain, shell, screen, Tray, Menu, nativeIm
 const { spawn, execFile } = require('node:child_process');
 const { existsSync, mkdirSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
+const { verifyRuntime } = require('../runtime-integrity.cjs');
+const clamPackage = require('../assets/clamav-package.json');
+if (process.env.ANTICYBERVIRUS_TEST_SOFTWARE_RENDERING === '1') app.disableHardwareAcceleration();
 
 const desktopProfile = path.join(process.env.LOCALAPPDATA || app.getPath('appData'), 'AntiCyberVirus', 'Desktop');
 mkdirSync(desktopProfile, { recursive: true });
@@ -98,7 +101,7 @@ function findClamScan(directory, depth = 0) {
 
 function ensureClamAV() {
   if (process.env.ANTICYBERVIRUS_DISABLE_BUNDLED_CLAMAV === '1') return null;
-  const archive = app.isPackaged ? path.join(process.resourcesPath, 'clamav-win-x64.zip') : path.join(__dirname, '..', 'vendor', 'clamav-1.5.5.win.x64.zip');
+  const archive = app.isPackaged ? path.join(process.resourcesPath, 'clamav-win-x64.zip') : path.join(__dirname, '..', 'vendor', clamPackage.archive);
   if (!app.isPackaged && !existsSync(archive)) return null;
   const destination = path.join(app.getPath('userData'), 'ClamAV');
   mkdirSync(destination, { recursive: true });
@@ -109,7 +112,7 @@ function ensureClamAV() {
     const fd = fs.openSync(archive, 'r');
     try { const buffer = Buffer.alloc(1024 * 1024); let length; while ((length = fs.readSync(fd, buffer)) > 0) hash.update(buffer.subarray(0, length)); }
     finally { fs.closeSync(fd); }
-    if (hash.digest('hex') !== '90169f5e551010bfbd0208b50d9b2fa8988ef396cccbd46b0cc8cae03e22a4a4') throw new Error('Integridade do pacote ClamAV inválida.');
+    if (hash.digest('hex') !== clamPackage.sha256) throw new Error('Integridade do pacote ClamAV inválida.');
     if (!existsSync(archive)) throw new Error('O pacote interno do ClamAV não foi encontrado.');
     const result = require('node:child_process').spawnSync('tar.exe', ['-xf', archive, '-C', destination], { windowsHide: true, timeout: 5 * 60 * 1000, stdio: 'ignore' });
     if (result.error || result.status !== 0) throw new Error('Não foi possível preparar o ClamAV incluído no aplicativo.');
@@ -196,7 +199,7 @@ function createWindow(url) {
     return { action: 'deny' };
   });
   mainWindow.webContents.on('will-navigate', (event, target) => {
-    if (new URL(target).origin !== new URL(url).origin) event.preventDefault();
+    if (new URL(target).origin !== trustedOrigin) event.preventDefault();
   });
   mainWindow.once('ready-to-show', () => { if (!process.argv.includes('--background')) mainWindow.show(); });
   mainWindow.on('close', event => { if (!attachedLifetime && !quitting) { event.preventDefault(); mainWindow.hide(); } });
@@ -270,6 +273,7 @@ app.whenReady().then(async () => {
   if (!ownsInstance) return;
   try {
     clamavRoot = ensureClamAV();
+    if (clamavRoot) await verifyRuntime(clamavRoot);
     createWindow(await startService());
     if (!attachedLifetime) { createTray(); watchdog = setInterval(() => { void watchService(); }, 10000); watchdog.unref(); }
   } catch (error) {
