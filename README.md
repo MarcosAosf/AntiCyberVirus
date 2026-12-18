@@ -1,6 +1,6 @@
 # AntiCyberVirus
 
-Aplicativo desktop experimental para Windows com análise local de arquivos, limpeza revisável e um painel de acompanhamento em português. **Versão atual: 0.11.0.**
+Aplicativo desktop experimental para Windows com análise local de arquivos, limpeza revisável e um painel de acompanhamento em português. **Versão atual: 0.12.0.**
 
 > Complementa a proteção do Windows. Não substitui o Microsoft Defender nem oferece proteção própria em tempo real.
 
@@ -8,7 +8,18 @@ Aplicativo desktop experimental para Windows com análise local de arquivos, lim
 
 *Captura real da interface em ambiente de teste, com arquivos descartáveis e resultados ilustrativos. Não representa uma avaliação de eficácia antivírus.*
 
-## Novidades da versão 0.11.0
+## Novidades da versão 0.12.0
+
+- **Catálogo persistente de achados:** alertas de análises manuais e do monitor são preservados em uma pasta própria, independente do histórico das últimas 60 operações. Relatórios existentes são importados na primeira abertura.
+- **Revisão e remediação:** estados para revisar, revisado, em quarentena e restaurado. Marcar um item como revisado não cria exclusão de análise: uma nova detecção reabre a revisão. Restaurar um item volta a pedir atenção.
+- **Acesso após expiração do histórico:** um achado registrado continua acessível para revisão e quarentena mesmo depois de seu relatório sair do histórico. A identidade do arquivo é conferida novamente antes de movimentá-lo.
+- **Interface compacta:** atalho com contagem de itens para revisar, filtros por estado, páginas de 50 registros, identidade SHA-256 e ações no painel de análise existente.
+- **Retenção limitada e explícita:** até 3.000 registros; itens que pedem revisão são preservados prioritariamente. Se todos os espaços estiverem ocupados por pendências, o painel informa que há achados sem registro próprio. Arquivos de registro inválidos são preservados e não autorizam ações.
+- **Cancelamento na preparação:** cancelar a carga inicial do motor deixa de contar como falha e não aciona a espera por falhas repetidas.
+
+O catálogo contém metadados locais, não cópias das amostras. As amostras ficam na quarentena separada. O catálogo não é imutável contra código malicioso executando na mesma conta. Os limites de análise e de detalhes dos relatórios continuam se aplicando.
+
+## Recursos da versão 0.11.0
 
 - **Integridade dos componentes oficiais:** executáveis, bibliotecas e certificados são conferidos contra um manifesto de 33 componentes gerado do ZIP oficial fixado por SHA-256. Conteúdo alterado, links e bibliotecas/certificados extras impedem a execução. O manifesto é incorporado ao serviço compilado e ao desktop.
 - **Cópias privadas para análise:** o processo principal prepara uma cópia limitada, verifica seu SHA-256 contra a análise estática e entrega somente essa cópia ao worker. O original fica livre para uso; uma mudança no conteúdo impede atribuição indevida de veredito. Cópias são removidas após o resultado, com novas tentativas breves se ainda houver um bloqueio de arquivo.
@@ -90,8 +101,8 @@ Também é possível abrir pelo arquivo `start-desktop.cmd` após instalar as de
 Artefatos gerados localmente:
 
 - Serviço: `dist/AntiCyberVirusService.exe`.
-- Portátil: `dist-desktop/AntiCyberVirus-0.11.0-x64.exe`.
-- Instalador: `dist-desktop/AntiCyberVirus-Setup-0.11.0-x64.exe`.
+- Portátil: `dist-desktop/AntiCyberVirus-0.12.0-x64.exe`.
+- Instalador: `dist-desktop/AntiCyberVirus-Setup-0.12.0-x64.exe`.
 
 Os executáveis locais ainda estão **sem assinatura digital de publicador**. A assinatura depende da configuração de um certificado de publicação. O build não publica nem instala o aplicativo automaticamente. Instaladores e pacotes de terceiros não são armazenados no histórico Git.
 
@@ -134,6 +145,7 @@ Os dados ficam no perfil local do usuário:
 | `runtime/session.json` | Sessão local privada para a interface reconectar ao processo residente |
 | `EngineTemp/` | Temporários do motor e cópias privadas de análise; acesso restrito |
 | `Desktop/ClamAV/database/update-state.json` | Conferências e falhas de atualização no desktop |
+| `Threats/` | Catálogo de achados, revisão, quarentena e restauração; separado do histórico |
 | `operations/` | Últimas 60 operações e seus resultados |
 | `optimization.json` | Exceções, observação opcional e resumos de limpezas |
 | `static-cache.json` | Análises estáticas reutilizáveis |
@@ -156,7 +168,9 @@ Na auditoria local de 13/12/2026, a atualização de `tar` para a série 8 remov
 
 ## Validação e documentação
 
-A versão 0.11.0 foi validada com **40 testes locais no Windows**, instalação limpa das dependências e execução do serviço compilado com o ClamAV oficial. O estado e os próximos passos estão em [RETOMADA.md](RETOMADA.md).
+A versão 0.12.0 passou em **48 testes locais no Windows**, incluindo persistência e limite do catálogo, ações após expiração do histórico, recusa de conteúdo alterado, reinício com quarentena, restauração, revisão, paginação, textos não interpretados como HTML e interface compacta. O estado e os próximos passos estão em [RETOMADA.md](RETOMADA.md).
+
+O instalador 0.12.0 foi gerado localmente. O serviço compilado foi verificado em perfil isolado, com autenticação do catálogo e análise de arquivo benigno pelo ClamAV oficial, integridade verificada e limites do Job Object confirmados. O instalador ainda não tem assinatura de publicador.
 
 A versão 0.11.0 acrescenta testes de integridade, snapshots, orçamento do processo, rejeição de respostas com outro SHA-256 e reutilização de PID. A versão 0.10.0 acrescentou testes do motor persistente, recuperação da fila, sessão privada, fechamento de janela e recuperação após falha. A versão 0.9.0 passou em **23 testes locais**, incluindo atualização/cancelamento do ClamAV, fila e estabilidade do monitor, limites e cobertura, além dos testes anteriores, cobrindo API, interface adaptável, recarga durante limpeza, relatório agrupado, exportação, recuperação após interrupção, cache por conteúdo e integridade da quarentena. Os testes Windows usam diretórios isolados e arquivos descartáveis criados pelo próprio teste. O ClamAV oficial foi executado com definições reais sobre um arquivo benigno e sobre um arquivo descartável acima do limite de tamanho; limites de cobertura não são classificados como malware. Os testes simulados de atualização não substituem esse teste de integração nem uma avaliação independente de eficácia.
 

@@ -20,6 +20,9 @@ try {
   if (!live || live.pid !== child.pid) throw new Error('O serviço compilado não confirmou a sessão isolada.');
   const headers = { 'content-type': 'application/json', 'x-anticybervirus-token': live.token };
   if ((await fetch(live.origin + '/api/protection')).status !== 403) throw new Error('A API compilada aceitou acesso sem autenticação.');
+  if ((await fetch(live.origin + '/api/threats')).status !== 403) throw new Error('O catálogo compilado aceitou acesso sem autenticação.');
+  const catalog = await fetch(live.origin + '/api/threats', { headers }).then(response => response.json());
+  if (!catalog.summary?.available || catalog.summary.total !== 0 || catalog.items?.length !== 0) throw new Error('O catálogo compilado não iniciou corretamente no perfil isolado.');
   const started = await fetch(live.origin + '/api/scan', { method: 'POST', headers, body: JSON.stringify({ target: path.join(project, 'LICENSE'), engines: withClamAV ? ['clamav'] : [] }) }).then(response => response.json());
   let job;
   for (let n = 0; n < 600; n++) { job = await fetch(live.origin + '/api/scan/status?id=' + started.id, { headers }).then(response => response.json()); if (job.status !== 'running') break; await new Promise(resolve => setTimeout(resolve, 100)); }

@@ -12,8 +12,8 @@ async function fixture(t, settings = {}) {
   const children = [];
   const launch = () => {
     const child = new EventEmitter(); child.pid = children.length + 1; child.stdout = new PassThrough(); child.stderr = new PassThrough();
-    let buffer = '', killed = false;
-    child.kill = () => { if (!killed) { killed = true; queueMicrotask(() => child.emit('exit', 0)); } };
+    let buffer = '', killed = false, readyTimer;
+    child.kill = () => { if (!killed) { killed = true; clearTimeout(readyTimer); queueMicrotask(() => child.emit('exit', 0)); } };
     child.stdin = new Writable({ write(data, _encoding, callback) {
       buffer += data;
       if (buffer.includes('\n')) {
@@ -24,7 +24,8 @@ async function fixture(t, settings = {}) {
       callback();
     } });
     children.push(child);
-    queueMicrotask(() => child.stdout.write(JSON.stringify({ type: 'ready', protocol: 1, engine: 'ClamAV', version: settings.version || '1.5.5', signatures: 10, isolation: settings.badPolicy ? {} : { mode: 'job-limits', activeProcesses: 1, memoryMiB: 2048, cpuPercent: 25 } }) + '\n'));
+    const ready = () => { if (!killed) child.stdout.write(JSON.stringify({ type: 'ready', protocol: 1, engine: 'ClamAV', version: settings.version || '1.5.5', signatures: 10, isolation: settings.badPolicy ? {} : { mode: 'job-limits', activeProcesses: 1, memoryMiB: 2048, cpuPercent: 25 } }) + '\n'); };
+    if (settings.readyDelay) readyTimer = setTimeout(ready, settings.readyDelay); else queueMicrotask(ready);
     return child;
   };
   const engine = new ResidentEngine({ worker: 'fixture', launch, verify: async () => ({ state: 'fixture' }), snapshots: { create: async (file, options) => ({ path: file, sha256: options.expectedSha256 || 'a'.repeat(64), release: async () => {} }) }, temporary: path.join(root, 'temp'), timeout: settings.timeout || 1000 });
@@ -70,4 +71,16 @@ test('resposta com hash diferente da cópia autorizada não vira resultado limpo
   const { engine, options } = await fixture(t, { wrongHash: true });
   await assert.rejects(engine.scan('one', options), /identidade de conteúdo/);
   assert.equal(engine.status().filesScanned, 0);
+});
+test('cancelar repetidamente na preparação não consome o limite de falhas do motor', async t => {
+  const settings = { readyDelay: 1000 }; const { engine, options } = await fixture(t, settings);
+  for (let n = 0; n < 3; n++) {
+    const controller = new AbortController();
+    const pending = engine.scan('one', { ...options, signal: controller.signal });
+    const rejected = assert.rejects(pending, { name: 'AbortError' });
+    for (let wait = 0; wait < 1000 && !engine.child; wait++) await new Promise(resolve => setTimeout(resolve, 10));
+    controller.abort(); await rejected; assert.equal(engine.failures.length, 0); assert.equal(engine.status().state, 'stopped');
+  }
+  settings.readyDelay = 0;
+  assert.equal((await engine.scan('two', options)).status, 'no_detection');
 });

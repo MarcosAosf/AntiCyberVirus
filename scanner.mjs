@@ -10,7 +10,7 @@ import path from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
 import { getAsset, isSea } from 'node:sea';
 
-export const VERSION = '0.11.0';
+export const VERSION = '0.12.0';
 export const ENGINE_VERSION = '0.3.0';
 const SAMPLE_LIMIT = 16 * 1024 * 1024;
 const MAX_FILES = 100000;
@@ -143,7 +143,7 @@ export function restoreQuarantined(id, legacyDestination) {
     if (!metadata.legacy) await writeQuarantineMetadata(directory, { ...metadata, state: 'restoring' });
     await moveVerified(paths.blob, destination, metadata.sha256, metadata.bytes);
     await unlink(paths.metadata);
-    return { restored: true, originalPath: destination };
+    return { restored: true, id, originalPath: destination, previousPath: metadata.originalPath, sha256: metadata.sha256, bytes: metadata.bytes, source: metadata.source };
   });
 }
 

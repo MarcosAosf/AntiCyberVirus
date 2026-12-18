@@ -1,3 +1,4 @@
+import { ThreatCatalog } from './threat-catalog.mjs';
 import { RuntimeSession } from './runtime-session.mjs';
 import { residentEngine } from './resident-engine.mjs';
 import { FileMonitor } from './file-monitor.mjs';
@@ -7,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { readFile } from 'node:fs/promises';
+import { readFile, lstat } from 'node:fs/promises';
 import { getAsset, isSea } from 'node:sea';
 import { listQuarantined, quarantineFinding, restoreQuarantined, scanCleanupCandidates, scanTarget, status, VERSION } from './scanner.mjs';
 import { itemKey, optimizationPreferences, updateOptimizationPreferences, scanInstalledPrograms, sampleProgramUsage, trashCleanupCandidates } from './optimization.mjs';
@@ -29,7 +30,20 @@ let cleanupBusy = false;
 let reviewStarting = false;
 let remediationBusy = false;
 const operations = new OperationStore();
-const operationsReady = operations.initialize();
+const threats = new ThreatCatalog(path.join(dataDirectory(), 'Threats'));
+const operationsReady = operations.initialize().then(async () => {
+  try {
+    await threats.initialize();
+    const scans = [...operations.records.values()].filter(record => record.kind === 'scan' && record.result).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+    for (const record of scans) await threats.ingest(record.result, record.id);
+    for (const item of await listQuarantined()) {
+      if (!item.present || item.state !== 'quarantined') continue;
+      let missing = false;
+      try { await lstat(item.originalPath); } catch (error) { missing = error.code === 'ENOENT'; }
+      if (missing) await threats.quarantined(item.originalPath, item.sha256, item.id);
+    }
+  } catch (error) { threats.unavailable(error); }
+});
 const cleanupRuns = new Map();
 const resident = process.env.ANTICYBERVIRUS_RESIDENT === '1';
 const runtimeSession = new RuntimeSession(dataDirectory());
@@ -61,6 +75,9 @@ async function beginScan(target, { title, defender = false, clamav = false, incr
       onProgress: progress => { job.progress = { ...job.progress, ...progress }; operations.checkpoint(id, job.progress); },
     }).then(async result => {
       job.status = result.cancelled ? 'cancelled' : 'completed'; job.result = result;
+      try { await threats.ingest(result, id); }
+      catch (error) { result.alert_warning = 'O resultado foi obtido, mas os alertas não puderam ser preservados: ' + error.message; }
+
       await operations.update(id, { status: job.status, result, progress: job.progress });
     }).catch(async error => {
       job.status = job.controller.signal.aborted ? 'cancelled' : 'failed'; job.error = error.message;
@@ -160,7 +177,7 @@ async function handleRequest(req, res) {
   }
   if (shuttingDown && req.method === 'POST') return send(res, 503, JSON.stringify({ error: 'O serviço está encerrando.' }));
   if (req.method === 'GET' && url.pathname === '/api/protection') {
-    return send(res, 200, JSON.stringify({ monitor: monitor.status(), clamav: await clamAVManager.status(), engine: residentEngine.status(), service: { resident, pid: process.pid, version: VERSION } }));
+    return send(res, 200, JSON.stringify({ threats: threats.summary(), monitor: monitor.status(), clamav: await clamAVManager.status(), engine: residentEngine.status(), service: { resident, pid: process.pid, version: VERSION } }));
   }
   if (req.method === 'POST' && url.pathname === '/api/protection/monitor') {
     const body = await readJson(req);
@@ -174,6 +191,18 @@ async function handleRequest(req, res) {
     if (!(await clamAVManager.status()).available) return send(res, 409, JSON.stringify({ error: 'ClamAV indisponível; confira a instalação.' }));
     void clamAVManager.update({ force: true }).catch(() => {});
     return send(res, 202, JSON.stringify({ status: 'updating' }));
+  }
+  if (req.method === 'GET' && url.pathname === '/api/threats') {
+    const filter = url.searchParams.get('filter') || 'attention';
+    const offset = Number(url.searchParams.get('offset') || 0);
+    if (!['attention', 'all', 'reviewed', 'quarantined', 'restored'].includes(filter) || !Number.isInteger(offset) || offset < 0 || offset > 3000) return send(res, 400, JSON.stringify({ error: 'Filtro de alertas inválido.' }));
+    return send(res, threats.available ? 200 : 503, JSON.stringify(threats.list({ filter, offset })));
+  }
+  if (req.method === 'POST' && url.pathname === '/api/threats/review') {
+    const body = await readJson(req);
+    if (typeof body.id !== 'string' || !/^[a-f0-9]{64}$/.test(body.id)) return send(res, 400, JSON.stringify({ error: 'Identificador de alerta inválido.' }));
+    try { return send(res, 200, JSON.stringify(await threats.review(body.id))); }
+    catch (error) { return send(res, 409, JSON.stringify({ error: error.message })); }
   }
   if (req.method === 'GET' && url.pathname === '/api/dashboard') {
     const records = [...operations.records.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
@@ -329,14 +358,21 @@ async function handleRequest(req, res) {
     if (remediationBusy) return send(res, 409, JSON.stringify({ error: 'Uma quarentena ou restauração está em andamento. Aguarde a confirmação.' }));
     remediationBusy = true;
     try {
-      if (url.pathname.endsWith('/restore')) return send(res, 200, JSON.stringify(await restoreQuarantined(body.id, body.destination)));
+      if (url.pathname.endsWith('/restore')) {
+        const result = await restoreQuarantined(body.id, body.destination);
+        try { await threats.restored(result, result.originalPath); } catch { result.warning = 'Arquivo restaurado; o catálogo não pôde registrar essa alteração. Faça uma nova análise.'; }
+        return send(res, 200, JSON.stringify(result));
+      }
+      const alert = typeof body.threatId === 'string' ? threats.get(body.threatId) : null;
       const job = scanJobs.get(body.scanId) || (operations.get(body.scanId)?.kind === 'scan' ? operations.get(body.scanId) : null);
-      if (!job || job.status !== 'completed' || !Array.isArray(job.result?.files)) return send(res, 404, JSON.stringify({ error: 'O relatório desta análise não está mais disponível.' }));
-      const finding = job.result.files.find(item => item.path === body.path && item.sha256 === body.sha256);
+      const finding = alert ? { path: alert.path, sha256: alert.sha256, local_signature: { label: alert.labels[0] }, own_engine: { verdict: alert.verdict }, detections: alert.detectors }
+        : job?.status === 'completed' ? job.result?.files?.find(item => item.path === body.path && item.sha256 === body.sha256) : null;
+      if (!finding) return send(res, 404, JSON.stringify({ error: 'O alerta ou relatório não está disponível. Faça uma nova análise.' }));
       const trustedHit = finding && (['detected', 'test_signature', 'suspicious'].includes(finding.own_engine?.verdict)
         || (finding.detections?.length ?? 0) > 0);
       if (!trustedHit) return send(res, 403, JSON.stringify({ error: 'Este arquivo não corresponde a uma detecção confirmada no relatório.' }));
       const result = await quarantineFinding(finding.path, finding.sha256, finding.local_signature?.label || finding.own_engine?.verdict || 'AntiCyberVirus');
+      try { await threats.quarantined(finding.path, finding.sha256, result.id); } catch { result.warning = (result.warning ? result.warning + ' ' : '') + 'O arquivo foi movido; o catálogo não pôde registrar essa alteração.'; }
       return send(res, 200, JSON.stringify(result));
     } catch (error) { return send(res, 409, JSON.stringify({ error: error.message })); }
     finally { remediationBusy = false; }
@@ -405,7 +441,7 @@ async function shutdownService(code = 0) {
     while (cleanupBusy || remediationBusy) await new Promise(resolve => setTimeout(resolve, 100));
     await monitor.close(); residentEngine.close(); await clamAVManager.close();
     await Promise.allSettled([...activeScans.values()].map(job => job.completion));
-    await operations.close();
+    await threats.close(); await operations.close();
     if (resident) await runtimeSession.close();
     server.close(() => { process.exitCode = code; }); server.closeAllConnections();
   } catch (error) { console.error('Falha ao encerrar com confirmação: ' + error.message); process.exitCode = 1; }

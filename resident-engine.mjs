@@ -34,7 +34,10 @@ export class ResidentEngine {
     if (this.starting) return this.starting;
     if (this.failures.filter(time => Date.now() - time < 60000).length >= 3) throw new Error('Motor persistente em espera após falhas repetidas.');
     this.starting = this.start(runtime, database, fingerprint, signal).catch(error => {
-      if (this.state === 'loading') { this.state = 'failed'; this.error = error.message; this.failures.push(Date.now()); this.failures = this.failures.slice(-3); }
+      if (this.state === 'loading') {
+        this.state = error.name === 'AbortError' ? 'stopped' : 'failed'; this.error = error.name === 'AbortError' ? null : error.message;
+        if (error.name !== 'AbortError') { this.failures.push(Date.now()); this.failures = this.failures.slice(-3); }
+      }
       throw error;
     }).finally(() => { this.starting = null; });
     return this.starting;
@@ -56,7 +59,8 @@ export class ResidentEngine {
       };
       const fail = error => {
         if (this.child !== child) { finish(error); return; }
-        this.child = null; this.state = 'failed'; this.error = error.message; this.failures.push(Date.now()); this.failures = this.failures.slice(-3);
+        this.child = null; this.state = error.name === 'AbortError' ? 'stopped' : 'failed'; this.error = error.name === 'AbortError' ? null : error.message;
+        if (error.name !== 'AbortError') { this.failures.push(Date.now()); this.failures = this.failures.slice(-3); }
         if (this.pending) { const pending = this.pending; this.pending = null; pending.reject(error); }
         child.kill(); finish(error);
       };

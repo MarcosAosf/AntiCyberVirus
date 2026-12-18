@@ -1,6 +1,6 @@
-# Ponto de retomada — 0.11.0
+# Ponto de retomada — 0.12.0
 
-Atualizado em 14/12/2026.
+Atualizado em 18/12/2026.
 
 ## Entregue e validado
 
@@ -11,22 +11,24 @@ Atualizado em 14/12/2026.
 - Job Object Windows: 2 GiB, 25% da CPU total, prioridade abaixo do normal e criação de processos filhos impedida.
 - Fila e inventário preservados; recuperação repete somente análises de leitura.
 - Encerramento protegido durante limpeza, quarentena e restauração; identificação de processo considera reutilização de PID.
-- 40 testes locais Windows aprovados, instalação limpa das dependências e smoke do serviço compilado com ClamAV oficial.
-- Instalador local: `dist-desktop/AntiCyberVirus-Setup-0.11.0-x64.exe`.
+- Catálogo persistente de até 3.000 alertas independente das últimas 60 operações, com revisão, quarentena, restauração e aviso de capacidade.
+- Cancelar a preparação inicial do motor não é contado como falha.
+- 48 testes locais Windows aprovados: API, interface, catálogo, reinício e cancelamento. Consultar também o CI do commit publicado.
+- Serviço compilado validado em perfil isolado, com catálogo autenticado e ClamAV oficial em arquivo benigno; integridade e limites confirmados.
+- Instalador local: `dist-desktop/AntiCyberVirus-Setup-0.12.0-x64.exe`.
 
 Os executáveis ainda não têm assinatura de publicador. O worker não tem isolamento de rede ou AppContainer. Não há bloqueio antes da execução, serviço privilegiado do SCM, provedor AMSI ou registro como antivírus substituto na Segurança do Windows. O projeto não desativa o Defender.
 
 ## Próximas prioridades
 
 1. AppContainer em laboratório: leitura apenas de runtime/definições/cópias autorizadas, escrita apenas no diretório de trabalho e nenhuma capacidade de rede. Verificar leitura, escrita e conexão negadas antes de integrar ao fluxo padrão.
-2. Catálogo persistente de ameaças independente do histórico de 60 operações, com estados de revisão, quarentena, restauração e ciência do usuário.
+2. Ampliar a política do catálogo: manutenção explícita, exportação e métricas de capacidade sem descartar alertas pendentes automaticamente.
 3. Atualizações autenticadas do próprio aplicativo, com manifesto assinado, prevenção de retrocesso e recuperação após falha.
 4. Ampliar corpus benigno e medições de falso positivo, latência e cobertura. EICAR e testes funcionais não demonstram eficácia de produção.
 5. Avaliar bloqueio por acesso em VM Windows/WDK, com assinatura e instalação/remoção verificadas antes de qualquer uso no endpoint principal.
 
 ## Ajustes técnicos a revisar
 
-- Cancelar durante a preparação inicial do motor não deve consumir o limite destinado a falhas repetidas.
 - Snapshots órfãos precisam de uma política de manutenção que não confunda cópias em uso por outra instância; não fazer limpeza recursiva genérica.
 - Manter o worker de sondagem em `dist/test-runtime/`, separado do componente em uso.
 - Atualizar versões de `package-lock.json` estruturalmente: apenas `version` e `packages[""].version`. Não substituir versões de dependências transitivas por busca e troca global.

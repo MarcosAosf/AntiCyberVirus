@@ -6,6 +6,11 @@ let activeJobId = null;
 let cleanupReportId = null;
 let cleanupCandidates = [];
 let cleanupCurrentScope = 'all';
+let catalogAvailable = false;
+let catalogRevision = null;
+let catalogOffset = 0;
+let catalogRequest = 0;
+let catalogLastSummary = null;
 
 function setDot(id, good) { $(id).className = 'dot ' + (good ? 'good' : 'muted'); }
 function setView(name) {
@@ -18,6 +23,7 @@ function setView(name) {
   if (!$('workspace-dialog').open) $('workspace-dialog').showModal();
   $('workspace-dialog').querySelector('.workspace-content').scrollTop = 0;
   if (name === 'history') void loadDashboard();
+  if (name === 'protection') void loadThreatCatalog();
 }
 let dialogQueue = Promise.resolve();
 function showAppDialog(message, { title = 'Revisar ação', confirm = false, acceptLabel = 'Entendi', danger = false } = {}) {
@@ -45,7 +51,7 @@ function askConfirmation(message, options = {}) { return showAppDialog(message, 
 function showNotice(message) { return showAppDialog(message, { title: 'Confira esta informação' }); }
 
 function verdictLabel(verdict) {
-  return ({ suspicious: 'Suspeita heurística', detected: 'Detecção local', test_signature: 'Assinatura de teste', no_detection: 'Sem detecção' })[verdict] || 'Item para revisar';
+  return ({ suspicious: 'Suspeita heurística', detected: 'Detecção local', test_signature: 'Assinatura de teste', restored: 'Arquivo restaurado', no_detection: 'Sem detecção' })[verdict] || 'Item para revisar';
 }
 function formatDate(value) {
   if (!value) return 'Sem data disponível';
@@ -83,6 +89,7 @@ function displayResult(report, title = 'Resultado da varredura') {
   if (report.files_scanned === 1 && report.files?.[0]) lines.push('SHA-256: ' + report.files[0].sha256 + ' · veredito: ' + verdictLabel(report.files[0].own_engine?.verdict));
   if (report.privacy) lines.push(report.privacy.file_content_uploaded ? 'Arquivo enviado para análise' : 'Análise local · nenhum envio');
   if (report.error) lines.push(report.error);
+  if (report.alert_warning) lines.push(report.alert_warning);
   $('result-summary').textContent = lines.join(' · ');
   $('result-detail').textContent = JSON.stringify(report, null, 2);
   const coverage = $('result-coverage'); coverage.replaceChildren();
@@ -530,6 +537,8 @@ async function loadQuarantine() {
             const result = await fetch('/api/quarantine/restore', { method: 'POST', headers, body: JSON.stringify({ id: item.id, destination }) });
             const body = await result.json();
             if (!result.ok) await showNotice(body.error || 'A restauração falhou.');
+            else if (body.warning) await showNotice(body.warning);
+            void loadThreatCatalog(); void refreshProtection();
             await loadQuarantine();
           } catch { await showNotice('Não foi possível confirmar a restauração. Atualize a quarentena antes de tentar novamente.'); }
           finally { restore.disabled = false; }
@@ -689,6 +698,10 @@ async function refreshProtection() {
   protectionLoading = true;
   try {
     const data = await optimizationRequest('/api/protection'); const m = data.monitor, c = data.clamav;
+    if (data.threats) {
+      applyCatalogSummary(data.threats);
+      if (catalogRevision !== data.threats.revision && $('workspace-dialog').open && !$('protection-view').classList.contains('hidden')) void loadThreatCatalog();
+    } else catalogAvailable = false;
     $('monitor-enabled').checked = m.enabled;
     $('monitor-state').textContent = !m.enabled ? 'Monitoramento desativado' : m.initializing ? 'Preparando pastas…' : m.running ? 'Analisando arquivo alterado…' : m.warning ? 'Monitoramento com ressalvas' : 'Acompanhando mudanças';
     $('monitor-summary').textContent = m.currentPath || (m.enabled ? m.roots.length + ' pasta(s) disponível(is) · eventos e conferência periódica' : 'Ative para acompanhar Downloads, Área de Trabalho, inicialização e unidades removíveis reconhecidas pelo Windows.');
@@ -697,10 +710,10 @@ async function refreshProtection() {
     $('monitor-note').textContent = m.note;
     $('service-state').textContent = data.service?.resident ? 'Serviço residente ativo · fechar a janela mantém a proteção em segundo plano. Use o ícone próximo ao relógio para abrir ou encerrar.' : 'Execução vinculada ao processo atual. Não há serviço do sistema instalado.';
     monitorFindingId = m.lastFinding?.operationId;
-    $('monitor-finding').classList.toggle('hidden', !monitorFindingId);
-    if (monitorFindingId) {
+    $('monitor-finding').classList.toggle('hidden', !monitorFindingId || catalogAvailable);
+    if (monitorFindingId && !catalogAvailable) {
       $('monitor-warning').classList.remove('hidden');
-      $('monitor-warning').textContent = (m.warning ? m.warning + ' ' : '') + m.findings + ' análise(s) com achados nesta sessão. Último: ' + verdictLabel(m.lastFinding.result) + ' · ' + m.lastFinding.path + '. Revise antes de agir.';
+      $('monitor-warning').textContent = (m.warning ? m.warning + ' ' : '') + m.findings + ' análise(s) com achados registrados. Último: ' + verdictLabel(m.lastFinding.result) + ' · ' + m.lastFinding.path + '. Revise antes de agir.';
     }
 
     const roots = $('monitor-roots'); roots.replaceChildren();
@@ -732,6 +745,7 @@ $('monitor-report').addEventListener('click', () => { if (monitorReportId) { set
 void refreshProtection(); setInterval(() => { void refreshProtection(); }, 2000);
 
 $('monitor-finding').addEventListener('click', async () => {
+  if (catalogAvailable) { openThreatCatalog(); return; }
   if (!monitorFindingId) return;
   try { const operation = await optimizationRequest('/api/operations/item?id=' + encodeURIComponent(monitorFindingId)); showThreatPrompt(operation.id, operation.result); }
   catch (error) { await showNotice(error.message); }
@@ -752,3 +766,65 @@ $('startup-enabled').addEventListener('change', async () => {
   finally { control.disabled = false; }
 });
 void refreshBackgroundSettings();
+
+function applyCatalogSummary(summary) {
+  catalogAvailable = summary.available; catalogLastSummary = summary;
+  $('threat-pending-count').textContent = summary.available ? summary.attention : 'indisponível';
+  $('open-threats').classList.toggle('has-alerts', summary.attention > 0 || !summary.available);
+  $('catalog-summary').textContent = summary.total + ' registro(s) · ' + summary.attention + ' para revisar · ' + summary.quarantined + ' em quarentena · ' + summary.reviewed + ' revisados';
+  $('threat-catalog-warning').textContent = summary.warning || '';
+  $('threat-catalog-warning').classList.toggle('hidden', !summary.warning);
+}
+function openThreatCatalog() { setView('protection'); $('threat-catalog').scrollIntoView({ block: 'start' }); }
+async function catalogAction(record, action, button) {
+  const quarantine = action === 'quarantine';
+  const message = quarantine ? 'Mover este arquivo para a quarentena? O conteúdo será conferido novamente.\n\n' + record.path : 'Marcar este achado como revisado? O arquivo continua sendo verificado e uma nova detecção volta a pedir revisão.';
+  if (!(await askConfirmation(message, { title: quarantine ? 'Quarentena' : 'Registrar revisão', acceptLabel: quarantine ? 'Mover para quarentena' : 'Marcar revisado', danger: quarantine }))) return;
+  button.disabled = true;
+  try {
+    const result = await optimizationRequest(quarantine ? '/api/quarantine' : '/api/threats/review', quarantine ? { threatId: record.id } : { id: record.id });
+    if (result.warning) await showNotice(result.warning);
+  } catch (error) { await showNotice(error.message); }
+  finally { button.disabled = false; await loadThreatCatalog(); void refreshProtection(); }
+}
+async function loadThreatCatalog() {
+  const request = ++catalogRequest;
+  $('refresh-threats').disabled = true;
+  try {
+    const response = await fetch('/api/threats?filter=' + encodeURIComponent($('threat-filter').value) + '&offset=' + catalogOffset, { headers: { 'x-anticybervirus-token': token } });
+    const data = await response.json();
+    if (request !== catalogRequest) return;
+    if (!response.ok && !data.summary) throw new Error(data.error || 'Catálogo indisponível.');
+    if (catalogOffset >= data.total && catalogOffset > 0) { catalogOffset = Math.max(0, catalogOffset - 50); void loadThreatCatalog(); return; }
+    applyCatalogSummary(data.summary); catalogRevision = data.summary.revision;
+    const list = $('threat-catalog-list'); list.replaceChildren();
+    for (const record of data.items || []) {
+      const card = document.createElement('article'); card.className = 'catalog-item';
+      const heading = document.createElement('div'); heading.className = 'catalog-item-heading';
+      appendText(heading, 'strong', record.labels?.[0] || verdictLabel(record.verdict));
+      appendText(heading, 'span', ({ pending: 'Para revisar', reviewed: 'Revisado', quarantined: 'Em quarentena', restored: 'Restaurado · revisar' })[record.state] || 'Verificar', 'badge ' + (['pending', 'restored'].includes(record.state) ? 'warning' : 'safe'));
+      card.append(heading); appendText(card, 'code', record.path);
+      appendText(card, 'small', verdictLabel(record.verdict) + ' · ' + record.occurrences + ' ocorrência(s) · último registro: ' + formatDate(record.lastSeen));
+      const details = document.createElement('details'); appendText(details, 'summary', 'Identidade e motivos'); appendText(details, 'code', 'SHA-256: ' + record.sha256);
+      for (const label of record.labels || []) appendText(details, 'p', label);
+      if (record.restoredTo) appendText(details, 'p', 'Restaurado em: ' + record.restoredTo);
+      card.append(details);
+      const actions = document.createElement('div'); actions.className = 'catalog-actions';
+      if (record.state !== 'quarantined') {
+        const scan = document.createElement('button'); scan.className = 'secondary'; scan.textContent = 'Reanalisar'; scan.addEventListener('click', () => { $('target').value = record.path; $('scan-button').click(); }); actions.append(scan);
+        if (record.verdict !== 'restored') { const move = document.createElement('button'); move.className = 'danger-button'; move.textContent = 'Quarentena…'; move.addEventListener('click', () => { void catalogAction(record, 'quarantine', move); }); actions.append(move); }
+        if (['pending', 'restored'].includes(record.state)) { const review = document.createElement('button'); review.className = 'secondary'; review.textContent = 'Marcar revisado'; review.addEventListener('click', () => { void catalogAction(record, 'review', review); }); actions.append(review); }
+      } else { const view = document.createElement('button'); view.className = 'secondary'; view.textContent = 'Ver quarentena'; view.addEventListener('click', () => { setView('quarantine'); void loadQuarantine(); }); actions.append(view); }
+      card.append(actions); list.append(card);
+    }
+    if (!(data.items || []).length) appendText(list, 'p', data.summary.available ? 'Nenhum achado neste filtro. Os próximos achados serão preservados aqui.' : 'O catálogo está indisponível. Confira a mensagem acima.', 'empty-state');
+    $('threat-previous').disabled = !catalogOffset; $('threat-next').disabled = !data.hasMore;
+    $('threat-page').textContent = data.total ? (catalogOffset + 1) + '–' + Math.min(catalogOffset + 50, data.total) + ' de ' + data.total : '0 registros';
+  } catch (error) { if (request === catalogRequest) { $('threat-catalog-warning').classList.remove('hidden'); $('threat-catalog-warning').textContent = error.message; } }
+  finally { if (request === catalogRequest) $('refresh-threats').disabled = false; }
+}
+$('open-threats').addEventListener('click', openThreatCatalog);
+$('refresh-threats').addEventListener('click', () => { void loadThreatCatalog(); });
+$('threat-filter').addEventListener('change', () => { catalogOffset = 0; void loadThreatCatalog(); });
+$('threat-previous').addEventListener('click', () => { catalogOffset = Math.max(0, catalogOffset - 50); void loadThreatCatalog(); });
+$('threat-next').addEventListener('click', () => { catalogOffset += 50; void loadThreatCatalog(); });

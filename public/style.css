@@ -352,3 +352,17 @@ dialog::backdrop { background: #02080dbd; backdrop-filter: blur(5px); }
 .monitor-roots, .coverage-summary, #monitor-summary, #monitor-warning, #definitions-error { overflow-wrap: anywhere; }
 .coverage-summary { padding: 0 16px; border-left: 3px solid #edbd7c; font-size: 13px; }
 .monitor-switch input { accent-color: #9de8c7; width: 20px; height: 20px; }
+
+.threat-shortcut { margin: 14px 0 0; }
+.threat-shortcut.has-alerts { border-color: #edbd7c; color: #f2d4a4; }
+.threat-controls, .catalog-actions, .threat-pagination, .catalog-item-heading { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.threat-controls select { width: auto; min-width: 160px; }
+.catalog-item { border: 1px solid #30454e; border-radius: 14px; padding: 16px; min-width: 0; display: grid; gap: 12px; background: #102128; }
+.catalog-item-heading { justify-content: space-between; }
+.catalog-item-heading strong { min-width: 0; overflow-wrap: anywhere; }
+.catalog-item code, .catalog-item p { overflow-wrap: anywhere; word-break: break-word; min-width: 0; }
+.catalog-item small { color: #adc4cf; }
+.catalog-item details { color: #adc4cf; font-size: 12px; }
+.catalog-actions button { min-height: 40px; }
+.threat-pagination { justify-content: center; margin-top: 18px; }
+.threat-catalog .section-title { flex-wrap: wrap; gap: 12px; }

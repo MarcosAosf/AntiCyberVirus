@@ -1,5 +1,15 @@
 # Atualizações
 
+## 0.12.0 — 18/12/2026
+
+- Catálogo persistente de achados independente do histórico de 60 operações, com importação dos relatórios existentes.
+- Revisão, quarentena e restauração atualizam o estado do item; uma nova detecção volta a pedir revisão.
+- Ações pelo catálogo continuam disponíveis após o relatório original sair do histórico, com conferência do conteúdo antes da movimentação.
+- Atalho no painel, filtros por estado, paginação e identidade/motivos em detalhes.
+- Limite de 3.000 registros com prioridade para pendências e aviso de excesso, sem apagar pendências para abrir espaço.
+- Cancelamento durante a preparação do motor não consome o limite de falhas repetidas.
+- Testes de persistência, conteúdo alterado, expiração do histórico, remediação e interface.
+
 ## 0.11.0 — 14/12/2026
 
 - Manifesto de integridade para 33 executáveis, bibliotecas e certificados oficiais do ClamAV, com recusa de componentes alterados, redirecionados ou extras.

@@ -31,6 +31,7 @@
         <div class="protection-heading"><div><span class="eyebrow">ACOMPANHAMENTO DE ARQUIVOS</span><h2 id="monitor-state">Monitoramento desativado</h2></div><label class="check monitor-switch"><input id="monitor-enabled" type="checkbox" role="switch"><span>Monitorar mudanças</span></label></div>
         <p id="monitor-summary" class="hint" aria-live="polite">Ative para analisar arquivos novos e alterados enquanto o aplicativo estiver aberto.</p>
         <div class="monitor-metrics"><span><b id="monitor-queued">0</b> na fila</span><span><b id="monitor-processed">0</b> analisados nesta sessão</span><span><b id="monitor-dropped">0</b> sem análise por limites/falhas</span><button id="monitor-finding" class="danger-button hidden">Revisar achado do monitor</button><button id="monitor-report" class="text-button hidden">Último relatório ↗</button></div>
+        <button id="open-threats" class="secondary threat-shortcut">Alertas · <strong id="threat-pending-count">—</strong> para revisar</button>
         <p id="monitor-warning" class="hint hidden" role="status"></p>
         <details class="advanced-options"><summary>Cobertura do monitor e definições</summary><p id="monitor-note" class="hint"></p><p id="service-state" class="hint">Consultando serviço…</p><label id="startup-option" class="check hidden"><input id="startup-enabled" type="checkbox"><span>Iniciar com o Windows</span></label><ul id="monitor-roots" class="monitor-roots"></ul><p id="definitions-state" class="hint">Consultando definições…</p><p id="definitions-error" class="hint"></p><button id="definitions-update" class="secondary">Verificar atualizações do ClamAV</button></details>
       </section>
@@ -80,6 +81,15 @@
         <div id="result-summary" class="summary"></div><div id="result-coverage" class="coverage-summary" aria-live="polite"></div>
         <div id="finding-list" class="finding-list"></div>
         <details class="report-details"><summary>Ver detalhes técnicos da análise</summary><pre id="result-detail"></pre></details>
+      </section>
+      <section id="threat-catalog" class="card threat-catalog" aria-labelledby="threat-catalog-title">
+        <div class="section-title"><div><div class="eyebrow">ALERTAS PRESERVADOS</div><h2 id="threat-catalog-title">Achados e revisões</h2></div><button id="refresh-threats" class="secondary">Atualizar</button></div>
+        <p class="hint">Os achados ficam separados do histórico de operações. Marcar como revisado registra sua decisão; uma nova detecção volta a pedir revisão.</p>
+        <div class="threat-controls"><label for="threat-filter">Mostrar</label><select id="threat-filter"><option value="attention">Para revisar</option><option value="all">Todos</option><option value="quarantined">Em quarentena</option><option value="reviewed">Revisados</option><option value="restored">Restaurados</option></select></div>
+        <p id="catalog-summary" class="hint" aria-live="polite">Carregando catálogo…</p>
+        <p id="threat-catalog-warning" class="info-banner hidden" role="status"></p>
+        <div id="threat-catalog-list" class="program-list"></div>
+        <div class="threat-pagination"><button id="threat-previous" class="secondary" disabled>Anterior</button><span id="threat-page" class="hint"></span><button id="threat-next" class="secondary" disabled>Próxima</button></div>
       </section>
     </section>
 
