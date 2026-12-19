@@ -1,5 +1,14 @@
 # Atualizações
 
+## 0.13.0 — 18/12/2026
+
+- Contagens de cobertura do ClamAV: resultados, limites/análises parciais, erros e não processados; cancelamento preserva o que ficou pendente.
+- Totais de detecção e avisos independentes da retenção de detalhes, com quantidades omitidas explícitas.
+- Barra de cobertura expansível, legenda acessível e motivos longos recolhidos após os três primeiros.
+- Laboratório AppContainer descartável com token verificado, nenhuma capacidade de rede, ambiente mínimo, controles positivos e negativos de acesso, saída de rede negada e bloqueio de filhos.
+- Opção de integração em laboratório com runtime oficial verificado, cópias de bases e fixture benigna; entrada/saída especial excluída do worker de produção por compilação condicional.
+- O AppContainer não foi ativado por padrão no aplicativo; a integração do launcher com o protocolo residente permanece como próxima etapa.
+
 ## 0.12.1 — 18/12/2026
 
 - Indicador de capacidade do catálogo, incluindo posições livres e registros inválidos preservados.

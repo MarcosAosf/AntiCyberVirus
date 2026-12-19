@@ -1,6 +1,6 @@
 {
   "name": "anticybervirus",
-  "version": "0.12.1",
+  "version": "0.13.0",
   "private": true,
   "type": "module",
   "main": "desktop/main.cjs",
@@ -8,6 +8,7 @@
     "start": "node server.mjs",
     "prepare:clamav": "node scripts/fetch-clamav.mjs",
     "scan": "node anticybervirus.mjs",
+    "lab:sandbox": "node scripts/sandbox-lab.mjs",
     "build:exe": "node build.mjs",
     "build:native": "node scripts/build-native.mjs",
     "desktop": "electron .",

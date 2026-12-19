@@ -10,7 +10,7 @@ import path from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
 import { getAsset, isSea } from 'node:sea';
 
-export const VERSION = '0.12.1';
+export const VERSION = '0.13.0';
 export const ENGINE_VERSION = '0.3.0';
 const SAMPLE_LIMIT = 16 * 1024 * 1024;
 const MAX_FILES = 100000;
@@ -444,33 +444,35 @@ $items | ConvertTo-Json -Compress -Depth 3
   catch { return []; }
 }
 
-async function runResidentClamAV(identities, executable, databaseState, { signal, onProgress }) {
+export async function runResidentClamAV(identities, executable, databaseState, { signal, onProgress, engine = residentEngine } = {}) {
   const runtime = path.dirname(executable), database = databaseState.database;
   onProgress?.({ stage: 'clamav-loading', current_path: 'Preparando motor persistente…' });
-  if (identities.size) await residentEngine.ensure(runtime, database, signal);
-  const findings = [], verified = [], warnings = []; let processed = 0, scanned = 0, errors = 0, cancelled = false;
+  if (identities.size) await engine.ensure(runtime, database, signal);
+  const findings = [], verified = [], warnings = []; let processed = 0, scanned = 0, errors = 0, partial = 0, findingsTotal = 0, warningsTotal = 0, cancelled = false;
+  const warn = text => { warningsTotal++; if (warnings.length < 100) warnings.push(text); };
   for (const [file, expectedSha256] of identities) {
     if (signal?.aborted) { cancelled = true; break; }
     onProgress?.({ stage: 'clamav', current_path: file, engine_files_total: identities.size, engine_files_scanned: processed });
     try {
-      const result = await residentEngine.scan(file, { runtime, database, signal, expectedSha256 });
-      if (result.status === 'scan_error') { errors++; if (warnings.length < 100) warnings.push(file + ': ' + (result.error || 'Falha de leitura.')); }
-      else if (result.status === 'partial') { if (warnings.length < 100) warnings.push(file + ': ' + result.label); }
+      const result = await engine.scan(file, { runtime, database, signal, expectedSha256 });
+      if (result.status === 'scan_error') { errors++; warn(file + ': ' + (result.error || 'Falha de leitura.')); }
+      else if (result.status === 'partial') { partial++; warn(file + ': ' + result.label); }
       else {
         scanned++;
-        if (result.status === 'detection' && findings.length < MAX_FINDINGS_IN_REPORT) {
-          findings.push(file + ': ' + result.label + ' FOUND'); verified.push({ path: file, label: result.label, sha256: result.sha256, bytes: result.bytes });
+        if (result.status === 'detection') {
+          findingsTotal++;
+          if (findings.length < MAX_FINDINGS_IN_REPORT) { findings.push(file + ': ' + result.label + ' FOUND'); verified.push({ path: file, label: result.label, sha256: result.sha256, bytes: result.bytes }); }
         }
       }
     } catch (error) {
       if (error.name === 'AbortError') { cancelled = true; break; }
-      if (error.code === 'SCAN_LIMIT' || error.code === 'SCAN_CHANGED') { if (warnings.length < 100) warnings.push(file + ': ' + error.message); if (error.code === 'SCAN_CHANGED') errors++; processed++; continue; }
-      errors++; warnings.push('Motor persistente interrompido: ' + error.message); break;
+      if (error.code === 'SCAN_LIMIT' || error.code === 'SCAN_CHANGED') { warn(file + ': ' + error.message); if (error.code === 'SCAN_CHANGED') errors++; else partial++; processed++; continue; }
+      errors++; processed++; warn('Motor persistente interrompido: ' + error.message); break;
     }
     processed++;
   }
   onProgress?.({ stage: 'clamav', engine_files_total: identities.size, engine_files_scanned: processed });
-  return { status: findings.length ? 'detection' : cancelled ? 'cancelled' : errors ? 'scan_error' : 'no_detection', mode: 'resident-library', files_scanned: scanned, files_processed: processed, files_requested: identities.size, findings, verified_findings: verified, coverage_warnings: warnings, definitions_fresh: databaseState.fresh, warning: databaseState.warning, database_updated: databaseState.updated, cancelled, engine: residentEngine.status() };
+  return { status: findingsTotal ? 'detection' : cancelled ? 'cancelled' : errors ? 'scan_error' : partial ? 'partial' : 'no_detection', mode: 'resident-library', files_scanned: scanned, files_processed: processed, files_requested: identities.size, files_partial: partial, files_errors: errors, files_unprocessed: identities.size - processed, findings_total: findingsTotal, findings_omitted: findingsTotal - findings.length, findings, verified_findings: verified, coverage_warnings: warnings, coverage_warnings_total: warningsTotal, coverage_warnings_omitted: warningsTotal - warnings.length, definitions_fresh: databaseState.fresh, warning: databaseState.warning, database_updated: databaseState.updated, cancelled, engine: engine.status() };
 }
 
 export async function runClamAV(target, { signal, onProgress, identities } = {}) {
@@ -636,6 +638,8 @@ export async function scanTarget(target, { defender = false, clamav = false, sig
   for (const [name, engine] of [['ClamAV', externalClamav], ['Microsoft Defender', externalDefender]]) {
     if (engine && !['no_detection', 'completed', 'detection'].includes(engine.status)) partialReasons.push(name + ': ' + (engine.message || engine.status));
     for (const warning of engine?.coverage_warnings || []) partialReasons.push(name + ': ' + warning);
+    if (engine?.coverage_warnings_omitted) partialReasons.push(name + ': mais ' + engine.coverage_warnings_omitted + ' aviso(s) de cobertura omitido(s) dos detalhes.');
+    if (engine?.findings_omitted) partialReasons.push(name + ': ' + engine.findings_omitted + ' detecção(ões) além do limite de detalhes; faça análises menores para revisar os arquivos restantes.');
     if (engine?.definitions_fresh === false) partialReasons.push(name + ': definições sem atualização confirmada.');
   }
   const coverage = { full_file_static: Math.max(0, progress.files_scanned - counts.partial_sample), partial_sample: counts.partial_sample, access_errors: progress.errors_count, partial_reasons: partialReasons, engines: { own: 'executed', defender: externalDefender?.status || 'not_executed', clamav: externalClamav?.status || 'not_executed' }, external_files_scanned: { clamav: externalClamav?.files_scanned ?? null, defender: null }, note: 'Sem detecção não comprova ausência de malware. Os motores externos percorrem o alvo separadamente; a contagem principal é do motor estático.' };
@@ -646,7 +650,7 @@ export async function scanTarget(target, { defender = false, clamav = false, sig
   return {
     coverage,
     static_cache: { hits: cacheHits, enabled: incremental, note: 'SHA-256 do arquivo inteiro conferido antes de reutilizar a análise estática.' },
-    product: 'AntiCyberVirus', version: VERSION, target: resolved, scope: computer ? 'fixed-local-drives' : quick ? 'quick-priority-locations' : 'selected-path', roots: progress.roots, files_scanned: progress.files_scanned, files_discovered: progress.files_discovered, files_omitted_from_details: Math.max(0, progress.files_scanned - records.length), access_errors: progress.errors_count, error_samples: progress.errors, cancelled, limit_reached: progress.limit_reached, findings_count: { ...counts, clamav: externalClamav?.findings?.length ?? 0, defender: externalDefender?.findings?.length ?? 0 }, result, files: records,
+    product: 'AntiCyberVirus', version: VERSION, target: resolved, scope: computer ? 'fixed-local-drives' : quick ? 'quick-priority-locations' : 'selected-path', roots: progress.roots, files_scanned: progress.files_scanned, files_discovered: progress.files_discovered, files_omitted_from_details: Math.max(0, progress.files_scanned - records.length), access_errors: progress.errors_count, error_samples: progress.errors, cancelled, limit_reached: progress.limit_reached, findings_count: { ...counts, clamav: externalClamav?.findings_total ?? externalClamav?.findings?.length ?? 0, defender: externalDefender?.findings?.length ?? 0 }, result, files: records,
     own_engine: { name: 'AntiCyberVirus Static Engine', version: ENGINE_VERSION, signatures: signatures.size, behavior: 'somente leitura; não executa nem remedia arquivos', limitations: ['heurísticas podem gerar falsos positivos', 'sem telemetria ou proteção em tempo real', 'análise heurística limitada ao trecho inicial de 16 MiB por arquivo', 'banco de assinaturas de exemplo não é uma base de malware de produção'] },
     defender: externalDefender, clamav: externalClamav,
     privacy: { files_modified: false, file_content_uploaded: false },

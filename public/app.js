@@ -90,13 +90,37 @@ function displayResult(report, title = 'Resultado da varredura') {
   if (report.privacy) lines.push(report.privacy.file_content_uploaded ? 'Arquivo enviado para análise' : 'Análise local · nenhum envio');
   if (report.error) lines.push(report.error);
   if (report.alert_warning) lines.push(report.alert_warning);
+  if (report.clamav?.findings_omitted) lines.push(report.clamav.findings_omitted + ' detecção(ões) do ClamAV fora dos detalhes; divida o alvo em análises menores para revisar os demais arquivos');
   $('result-summary').textContent = lines.join(' · ');
   $('result-detail').textContent = JSON.stringify(report, null, 2);
   const coverage = $('result-coverage'); coverage.replaceChildren();
+  if (Number.isSafeInteger(report.clamav?.files_requested)) {
+    const engine = report.clamav, total = engine.files_requested;
+    const detail = document.createElement('details'); detail.className = 'engine-coverage';
+    appendText(detail, 'summary', 'Cobertura do ClamAV · ' + engine.files_scanned + ' de ' + total + ' com resultado completo');
+    const track = document.createElement('div'); track.className = 'engine-coverage-track'; track.setAttribute('role', 'img');
+    const legend = document.createElement('div'); legend.className = 'engine-coverage-legend';
+    const groups = [['scanned', 'Com resultado', engine.files_scanned], ['partial', 'Limites ou análise parcial', engine.files_partial], ['errors', 'Erros', engine.files_errors], ['pending', 'Não processados', engine.files_unprocessed]];
+    track.setAttribute('aria-label', groups.map(([, name, value]) => name + ': ' + (value || 0)).join('; '));
+    for (const [key, name, value] of groups) {
+      const count = Number.isFinite(value) ? Math.max(0, value) : 0;
+      const segment = document.createElement('span'); segment.className = key; segment.style.width = (total > 0 ? Math.min(100, count / total * 100) : 0) + '%'; segment.title = name + ': ' + count; track.append(segment);
+      appendText(legend, 'span', name + ' · ' + count, key);
+    }
+    detail.append(track, legend);
+    if (engine.findings_omitted) appendText(detail, 'p', engine.findings_omitted + ' detecção(ões) sem detalhes individuais. Divida o alvo em análises menores para revisar os demais arquivos.');
+    coverage.append(detail);
+  }
   if (report.coverage) {
     const p = document.createElement('p');
     p.textContent = 'Motor estático: ' + report.coverage.full_file_static + ' arquivo(s) com amostra completa · ' + report.coverage.partial_sample + ' com amostra parcial · ' + report.coverage.access_errors + ' erro(s).'; coverage.append(p);
-    for (const reason of report.coverage.partial_reasons || []) { const line = document.createElement('p'); line.textContent = reason; coverage.append(line); }
+    const reasons = report.coverage.partial_reasons || [];
+    for (const reason of reasons.slice(0, 3)) appendText(coverage, 'p', reason);
+    if (reasons.length > 3) {
+      const more = document.createElement('details'); appendText(more, 'summary', 'Ver outros ' + (reasons.length - 3) + ' motivos de cobertura');
+      for (const reason of reasons.slice(3)) appendText(more, 'p', reason);
+      coverage.append(more);
+    }
     const note = document.createElement('p'); note.textContent = report.coverage.note; coverage.append(note);
   }
 
@@ -684,7 +708,7 @@ $('workspace-close').addEventListener('click', () => $('workspace-dialog').close
 
 function engineResultLabel(engine, count = 0) {
   if (!engine) return 'Não executado';
-  const label = { completed: 'Concluído', no_detection: 'Sem detecção', detection: 'Detecção', cancelled: 'Cancelado', scan_error: 'Falha na análise', unavailable: 'Indisponível', unavailable_or_error: 'Indisponível ou com erro', possible_detection_or_error: 'Resultado inconclusivo' }[engine.status] || 'Resultado indisponível';
+  const label = { completed: 'Concluído', no_detection: 'Sem detecção', detection: 'Detecção', partial: 'Cobertura parcial', cancelled: 'Cancelado', scan_error: 'Falha na análise', unavailable: 'Indisponível', unavailable_or_error: 'Indisponível ou com erro', possible_detection_or_error: 'Resultado inconclusivo' }[engine.status] || 'Resultado indisponível';
   return label + (['completed', 'no_detection', 'detection'].includes(engine.status) ? ' · ' + count + ' achado(s)' : '') + (engine.message ? ' · ' + engine.message : '') + (engine.definitions_fresh === false ? ' · definições desatualizadas' : '');
 }
 function clamStateLabel(state) {

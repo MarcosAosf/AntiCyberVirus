@@ -30,6 +30,9 @@ internal static class ClamWorker {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int Scan(byte[] file, out IntPtr name, out uint scanned, IntPtr engine, ref Options options);
 
     static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 65536, RecursionLimit = 12 };
+#if SANDBOX_LAB
+    static string LabOutput, LabInput, LabExpected; static bool LabSent;
+#endif
     static T Bind<T>(IntPtr library, string name) where T : class {
         IntPtr address = GetProcAddress(library, name);
         if (address == IntPtr.Zero) throw new InvalidOperationException("Missing native export: " + name);
@@ -42,9 +45,17 @@ internal static class ClamWorker {
         for (int i = 0; i < 4096; i++) { byte b = Marshal.ReadByte(value, i); if (b == 0) break; bytes.Add(b); }
         return Encoding.UTF8.GetString(bytes.ToArray());
     }
-    static void Emit(object value) { Console.Out.WriteLine(Json.Serialize(value)); Console.Out.Flush(); }
+    static void Emit(object value) {
+#if SANDBOX_LAB
+        if (LabOutput != null) { File.AppendAllText(LabOutput, Json.Serialize(value) + "\n"); return; }
+#endif
+        Console.Out.WriteLine(Json.Serialize(value)); Console.Out.Flush();
+    }
     static void Check(int code, ErrorText error) { if (code != 0) throw new InvalidOperationException(Text(error(code))); }
     static string ReadMessage() {
+#if SANDBOX_LAB
+        if (LabInput != null) { if (LabSent) return null; LabSent = true; return Json.Serialize(new { id="sandbox-lab", path=LabInput, expectedSha256=LabExpected }); }
+#endif
         var line = new StringBuilder(); int next;
         while ((next = Console.In.Read()) >= 0) {
             if (next == '\n') return line.ToString().TrimEnd('\r');
@@ -60,8 +71,18 @@ internal static class ClamWorker {
     }
     public static int Main(string[] args) {
         IntPtr engine = IntPtr.Zero; EngineFree free = null;
-        Console.InputEncoding = new UTF8Encoding(false, true); Console.OutputEncoding = new UTF8Encoding(false);
         try {
+#if SANDBOX_LAB
+            if (args.Length == 7 && args[0] == "--lab-scan") {
+                LabOutput=args[5]; LabInput=args[4]; LabExpected=args[6]; args=new [] { args[1], args[2], args[3] };
+                if (!EngineIsolation.IsAppContainer()) throw new InvalidOperationException("The laboratory worker requires an AppContainer token.");
+            }
+            if (LabOutput == null) {
+#endif
+                Console.InputEncoding = new UTF8Encoding(false, true); Console.OutputEncoding = new UTF8Encoding(false);
+#if SANDBOX_LAB
+            }
+#endif
             var isolation = EngineIsolation.Apply();
             if (args.Length == 1 && args[0] == "--probe-limits") { Emit(new { type="probe", policy=isolation, childProcessBlocked=EngineIsolation.ProbeChildLimit() }); return 0; }
             if (args.Length != 3) throw new InvalidDataException("Expected runtime, database and private temporary directories.");

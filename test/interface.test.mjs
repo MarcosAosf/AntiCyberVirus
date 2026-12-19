@@ -10,6 +10,16 @@ test('interface compacta: gráficos, painel de detalhes, diálogos e atalhos', {
   assert.match(await page.locator('#result-summary').textContent(), /Microsoft Defender: Não executado/);
   assert.match(await page.locator('#result-summary').textContent(), /ClamAV: Não executado/);
   assert.match(await page.locator('#result-coverage').textContent(), /16 MiB/);
+  await page.evaluate(() => displayResult({ result: 'partial', files_scanned: 10, findings_count: { clamav: 0 }, clamav: { status: 'partial', files_requested: 10, files_scanned: 6, files_partial: 2, files_errors: 1, files_unprocessed: 1 }, coverage: { full_file_static: 10, partial_sample: 0, access_errors: 0, partial_reasons: ['Limite um', 'Limite dois', 'Limite três', 'Limite quatro', 'Limite cinco'], note: 'Fixture de cobertura.' } }));
+  assert.match(await page.locator('#result-summary').textContent(), /ClamAV: Cobertura parcial/);
+  await openView(page, 'protection');
+  await page.locator('.engine-coverage > summary').click();
+  assert.match(await page.locator('.engine-coverage-legend').textContent(), /Não processados · 1/);
+  assert.match(await page.locator('.engine-coverage-track').getAttribute('aria-label'), /Erros: 1/);
+  assert.equal(await page.locator('#result-coverage p').filter({ hasText: 'Limite cinco' }).isVisible(), false);
+  await page.locator('#result-coverage summary').filter({ hasText: 'Ver outros 2 motivos' }).click();
+  assert.equal(await page.locator('#result-coverage p').filter({ hasText: 'Limite cinco' }).isVisible(), true);
+  await page.locator('#workspace-close').click();
   let monitorEnabled = false;
   await page.route('**/api/protection', route => route.fulfill({ json: { monitor: { enabled: monitorEnabled, queued: 4, processed: 2, dropped: 1, roots: ['C:\\Exemplo\\Downloads'], warning: 'Fila de teste', note: 'Não bloqueia execução.', findings: 1, lastFinding: { operationId: 'fixture', result: 'test_signature', path: 'C:\\Exemplo\\teste.txt' } }, clamav: { available: true, state: 'stale', fresh: false, note: 'Definições de teste sem atualização confirmada.', error: 'Falha de teste' } } }));
   await page.route('**/api/protection/monitor', async route => { monitorEnabled = route.request().postDataJSON().enabled; await route.fulfill({ json: { enabled: monitorEnabled } }); });

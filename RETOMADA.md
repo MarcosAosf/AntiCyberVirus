@@ -1,4 +1,4 @@
-# Ponto de retomada — 0.12.1
+# Ponto de retomada — 0.13.0
 
 Atualizado em 18/12/2026.
 
@@ -14,15 +14,17 @@ Atualizado em 18/12/2026.
 - Catálogo persistente de até 3.000 alertas independente das últimas 60 operações, com revisão, quarentena, restauração e aviso de capacidade.
 - Cancelar a preparação inicial do motor não é contado como falha.
 - Capacidade do catálogo visível, exportação local autenticada e remoção explícita apenas de registros revisados; revisão concorrente impede ação obsoleta.
-- 50 testes locais Windows aprovados: API, interface, catálogo, reinício, cancelamento, exportação e manutenção com conferência de revisão. Consultar também o CI do commit publicado.
+- Laboratório AppContainer com token sem capacidades, acesso por ACL a fixtures, negação de saída TCP (10013), bloqueio de filhos e remoção do perfil. ClamAV oficial analisou fixture benigna dentro do contexto isolado.
+- Contagem total do ClamAV independente dos limites de detalhes, cobertura por resultado/limite/erro/pendência e barra expansível na interface.
+- 55 testes locais Windows aprovados: API, interface, catálogo, reinício, cancelamento, exportação, manutenção, contagens de cobertura e prova AppContainer. Consultar também o CI do commit publicado.
 - Serviço compilado validado em perfil isolado, com catálogo autenticado e ClamAV oficial em arquivo benigno; integridade e limites confirmados.
-- Instalador local: `dist-desktop/AntiCyberVirus-Setup-0.12.1-x64.exe`.
+- Instalador local: `dist-desktop/AntiCyberVirus-Setup-0.13.0-x64.exe`.
 
-Os executáveis ainda não têm assinatura de publicador. O worker não tem isolamento de rede ou AppContainer. Não há bloqueio antes da execução, serviço privilegiado do SCM, provedor AMSI ou registro como antivírus substituto na Segurança do Windows. O projeto não desativa o Defender.
+Os executáveis ainda não têm assinatura de publicador. O worker normal não tem isolamento de rede ou AppContainer; a prova está separada em `npm run lab:sandbox`, documentada em `docs/appcontainer-lab.md`. Não há bloqueio antes da execução, serviço privilegiado do SCM, provedor AMSI ou registro como antivírus substituto na Segurança do Windows. O projeto não desativa o Defender.
 
 ## Próximas prioridades
 
-1. AppContainer em laboratório: leitura apenas de runtime/definições/cópias autorizadas, escrita apenas no diretório de trabalho e nenhuma capacidade de rede. Verificar leitura, escrita e conexão negadas antes de integrar ao fluxo padrão.
+1. Integrar o AppContainer comprovado em laboratório ao protocolo residente: launcher de produção, stdio privado com lista explícita de handles, ACLs mínimas nas cópias, atualização, cancelamento, recuperação e limpeza de perfis órfãos. Manter a prova real com ClamAV e os testes negativos como critérios de integração.
 2. Ampliar a política do catálogo: arquivo histórico por período e métricas de cobertura quando o limite for atingido, sem descartar alertas pendentes automaticamente.
 3. Atualizações autenticadas do próprio aplicativo, com manifesto assinado, prevenção de retrocesso e recuperação após falha.
 4. Ampliar corpus benigno e medições de falso positivo, latência e cobertura. EICAR e testes funcionais não demonstram eficácia de produção.

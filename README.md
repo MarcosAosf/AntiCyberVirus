@@ -1,12 +1,24 @@
 # AntiCyberVirus
 
-Aplicativo desktop experimental para Windows com análise local de arquivos, limpeza revisável e um painel de acompanhamento em português. **Versão atual: 0.12.1.**
+Aplicativo desktop experimental para Windows com análise local de arquivos, limpeza revisável e um painel de acompanhamento em português. **Versão atual: 0.13.0.**
 
 > Complementa a proteção do Windows. Não substitui o Microsoft Defender nem oferece proteção própria em tempo real.
 
 ![Painel unificado do AntiCyberVirus 0.8.0](assets/dashboard-0.8.0.png)
 
 *Captura real da interface em ambiente de teste, com arquivos descartáveis e resultados ilustrativos. Não representa uma avaliação de eficácia antivírus.*
+
+## Novidades da versão 0.13.0
+
+- **Cobertura do motor:** contagens separadas de arquivos com resultado, análise parcial/limites, erros e não processados. Uma análise limitada deixa de aparecer como execução completa do ClamAV.
+- **Totais sem truncamento:** detecções e avisos continuam sendo contados após o limite de 2.000 detalhes e 100 avisos individuais. O relatório informa quantos foram omitidos e orienta dividir o alvo para revisão.
+- **Interface de cobertura:** barra expansível com legenda e descrição acessível; listas longas de motivos deixam apenas os três primeiros visíveis, com os demais em detalhes.
+- **AppContainer em laboratório:** launcher descartável sem capacidades de rede, ambiente de variáveis mínimo e ACLs alteradas apenas nas fixtures temporárias. Verifica leitura autorizada, escrita na pasta de trabalho, leitura privada negada, escrita em fonte negada, saída de rede negada e criação de filho bloqueada. O teste remove o perfil ao encerrar.
+- **ClamAV real no laboratório:** compilação especial analisa uma fixture benigna usando cópias verificadas do runtime oficial e das definições. O modo especial não é compilado no worker distribuído.
+
+O AppContainer ainda **não é o caminho padrão da análise**. A integração com o protocolo privado, atualização de bases, recuperação, cancelamento e instalador precisa ser concluída e validada. O worker normal continua com limites por Job Object; não declarar isolamento de rede para esse fluxo.
+
+Execução, controles e limites da prova estão em [docs/appcontainer-lab.md](docs/appcontainer-lab.md). O comando `npm run lab:sandbox` não usa malware real nem altera o runtime instalado.
 
 ## Novidades da versão 0.12.1
 
@@ -108,8 +120,8 @@ Também é possível abrir pelo arquivo `start-desktop.cmd` após instalar as de
 Artefatos gerados localmente:
 
 - Serviço: `dist/AntiCyberVirusService.exe`.
-- Portátil: `dist-desktop/AntiCyberVirus-0.12.1-x64.exe` (gerado por `npm run build:desktop`).
-- Instalador: `dist-desktop/AntiCyberVirus-Setup-0.12.1-x64.exe`.
+- Portátil: `dist-desktop/AntiCyberVirus-0.13.0-x64.exe` (gerado por `npm run build:desktop`).
+- Instalador: `dist-desktop/AntiCyberVirus-Setup-0.13.0-x64.exe`.
 
 Os executáveis locais ainda estão **sem assinatura digital de publicador**. A assinatura depende da configuração de um certificado de publicação. O build não publica nem instala o aplicativo automaticamente. Instaladores e pacotes de terceiros não são armazenados no histórico Git.
 
@@ -175,9 +187,9 @@ Na auditoria local de 13/12/2026, a atualização de `tar` para a série 8 remov
 
 ## Validação e documentação
 
-A versão 0.12.1 passou em **50 testes locais no Windows**, incluindo persistência e limite do catálogo, ações após expiração do histórico, recusa de conteúdo alterado, reinício com quarentena, restauração, revisão, paginação, textos não interpretados como HTML e interface compacta. Os testes adicionais cobrem exportação, download, capacidade, manutenção de registros e recusa de remoção após nova detecção concorrente. O estado e os próximos passos estão em [RETOMADA.md](RETOMADA.md).
+A versão 0.13.0 passou em **55 testes locais no Windows**, incluindo persistência e limite do catálogo, ações após expiração do histórico, recusa de conteúdo alterado, reinício com quarentena, restauração, revisão, paginação, textos não interpretados como HTML e interface compacta. Também cobrem exportação, download, capacidade, manutenção de registros, nova detecção concorrente, contagens sem truncamento, cancelamento e prova AppContainer. O estado e os próximos passos estão em [RETOMADA.md](RETOMADA.md).
 
-O instalador 0.12.1 foi gerado localmente. O serviço compilado foi verificado em perfil isolado, com autenticação do catálogo e da exportação, capacidade e análise de arquivo benigno pelo ClamAV oficial, integridade verificada e limites do Job Object confirmados. O instalador ainda não tem assinatura de publicador.
+O instalador 0.13.0 foi gerado localmente. O serviço compilado foi verificado em perfil isolado, com autenticação do catálogo e da exportação, capacidade e análise de arquivo benigno pelo ClamAV oficial, integridade verificada, novos contadores de cobertura e limites do Job Object confirmados. O caminho padrão confirmou `appContainer: false`. Separadamente, o laboratório executou o ClamAV 1.5.5 com mais de 3,6 milhões de assinaturas em AppContainer sobre uma fixture benigna. O instalador ainda não tem assinatura de publicador.
 
 A versão 0.11.0 acrescenta testes de integridade, snapshots, orçamento do processo, rejeição de respostas com outro SHA-256 e reutilização de PID. A versão 0.10.0 acrescentou testes do motor persistente, recuperação da fila, sessão privada, fechamento de janela e recuperação após falha. A versão 0.9.0 passou em **23 testes locais**, incluindo atualização/cancelamento do ClamAV, fila e estabilidade do monitor, limites e cobertura, além dos testes anteriores, cobrindo API, interface adaptável, recarga durante limpeza, relatório agrupado, exportação, recuperação após interrupção, cache por conteúdo e integridade da quarentena. Os testes Windows usam diretórios isolados e arquivos descartáveis criados pelo próprio teste. O ClamAV oficial foi executado com definições reais sobre um arquivo benigno e sobre um arquivo descartável acima do limite de tamanho; limites de cobertura não são classificados como malware. Os testes simulados de atualização não substituem esse teste de integração nem uma avaliação independente de eficácia.
 

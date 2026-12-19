@@ -31,6 +31,11 @@ try {
   for (let n = 0; n < 600; n++) { job = await fetch(live.origin + '/api/scan/status?id=' + started.id, { headers }).then(response => response.json()); if (job.status !== 'running') break; await new Promise(resolve => setTimeout(resolve, 100)); }
   if (job.status !== 'completed' || job.result?.result !== 'no_detection') throw new Error('A análise compilada não concluiu como esperado.');
   if (withClamAV && (job.result.clamav?.mode !== 'resident-library' || job.result.clamav?.engine?.info?.isolation?.mode !== 'job-limits' || job.result.clamav?.engine?.integrity?.state !== 'verified')) throw new Error('O motor compilado não confirmou execução, integridade e limites.');
+  if (withClamAV) {
+    const coverage = job.result.clamav;
+    if (coverage.files_requested !== 1 || coverage.files_processed !== 1 || coverage.files_scanned !== 1 || coverage.files_partial !== 0 || coverage.files_errors !== 0 || coverage.files_unprocessed !== 0 || coverage.findings_total !== 0 || coverage.findings_omitted !== 0) throw new Error('A cobertura do ClamAV compilado não corresponde à fixture benigna.');
+    if (coverage.engine.info.isolation.appContainer !== false) throw new Error('O fluxo padrão não declarou corretamente seu contexto de execução.');
+  }
   const exited = once(child, 'exit');
   for (let n = 0; ; n++) { try { await resident.shutdown(live); break; } catch (error) { if (n >= 50) throw error; await new Promise(resolve => setTimeout(resolve, 100)); } }
   await exited;
