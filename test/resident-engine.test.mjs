@@ -24,7 +24,7 @@ async function fixture(t, settings = {}) {
       callback();
     } });
     children.push(child);
-    const ready = () => { if (!killed) child.stdout.write(JSON.stringify({ type: 'ready', protocol: 1, engine: 'ClamAV', version: settings.version || '1.5.5', signatures: 10, isolation: settings.badPolicy ? {} : { mode: 'job-limits', activeProcesses: 1, memoryMiB: 2048, cpuPercent: 25 } }) + '\n'); };
+    const ready = () => { if (!killed) child.stdout.write(JSON.stringify({ type: 'ready', protocol: 1, engine: 'ClamAV', version: settings.version || '1.5.5', signatures: 10, isolation: settings.badPolicy ? {} : { mode: 'appcontainer', appContainer: true, capabilities: 0, networkIsolated: true, activeProcesses: 1, memoryMiB: 2048, cpuPercent: 25, ...settings.policy } }) + '\n'); };
     if (settings.readyDelay) readyTimer = setTimeout(ready, settings.readyDelay); else queueMicrotask(ready);
     return child;
   };
@@ -66,6 +66,12 @@ test('worker sem limites confirmados não recebe conteúdo para análise', async
   const { engine, options } = await fixture(t, { badPolicy: true });
   await assert.rejects(engine.scan('one', options), /limites de recursos/);
   assert.equal(engine.status().filesScanned, 0);
+});
+test('motor não aceita confirmação com isolamento rebaixado ou capacidades adicionais', async t => {
+  for (const policy of [{ mode: 'job-limits' }, { appContainer: false }, { capabilities: 1 }, { networkIsolated: false }]) {
+    const { engine, options } = await fixture(t, { policy });
+    await assert.rejects(engine.scan('one', options), /AppContainer/); assert.equal(engine.status().filesScanned, 0);
+  }
 });
 test('resposta com hash diferente da cópia autorizada não vira resultado limpo', async t => {
   const { engine, options } = await fixture(t, { wrongHash: true });

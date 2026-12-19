@@ -452,7 +452,7 @@ async function shutdownService(code = 0) {
   try {
     // Shutdown from the UI refuses active work. Signal handling only stops at confirmed batch boundaries.
     while (cleanupBusy || remediationBusy) await new Promise(resolve => setTimeout(resolve, 100));
-    await monitor.close(); residentEngine.close(); await clamAVManager.close();
+    await monitor.close(); await residentEngine.close(); await clamAVManager.close();
     await Promise.allSettled([...activeScans.values()].map(job => job.completion));
     await threats.close(); await operations.close();
     if (resident) await runtimeSession.close();

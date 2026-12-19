@@ -37,6 +37,7 @@ test('desktop residente: fechar janela preserva serviço, cliente reconecta e wa
     const page = await app.firstWindow(); await page.locator('#connection.connected').waitFor({ timeout: 25000 }); return page;
   };
   let page = await launch(); live = await resident.connect(data); assert.ok(live); const firstPid = live.pid;
+  assert.equal(live.version, require('../package.json').version);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), false);
   assert.equal((await resident.connect(data)).pid, firstPid);

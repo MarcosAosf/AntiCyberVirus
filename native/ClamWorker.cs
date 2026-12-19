@@ -72,10 +72,15 @@ internal static class ClamWorker {
     public static int Main(string[] args) {
         IntPtr engine = IntPtr.Zero; EngineFree free = null;
         try {
+            if (args.Length==2 && args[0]=="--cleanup-sandbox") { SandboxLauncher.Cleanup(args[1],false); return 0; }
+            if (args.Length==3 && args[0]=="--sandbox") return SandboxLauncher.Launch(args[1],Int32.Parse(args[2]));
+            string inputRoot=null;
+            if (args.Length==5 && args[0]=="--contained") { inputRoot=AbsoluteDirectory(args[4]); SandboxLauncher.ValidateContained(inputRoot); args=new [] {args[1],args[2],args[3]}; }
 #if SANDBOX_LAB
             if (args.Length == 7 && args[0] == "--lab-scan") {
                 LabOutput=args[5]; LabInput=args[4]; LabExpected=args[6]; args=new [] { args[1], args[2], args[3] };
                 if (!EngineIsolation.IsAppContainer()) throw new InvalidOperationException("The laboratory worker requires an AppContainer token.");
+                inputRoot=Path.GetDirectoryName(Path.GetFullPath(LabInput));
             }
             if (LabOutput == null) {
 #endif
@@ -83,9 +88,9 @@ internal static class ClamWorker {
 #if SANDBOX_LAB
             }
 #endif
-            var isolation = EngineIsolation.Apply();
-            if (args.Length == 1 && args[0] == "--probe-limits") { Emit(new { type="probe", policy=isolation, childProcessBlocked=EngineIsolation.ProbeChildLimit() }); return 0; }
-            if (args.Length != 3) throw new InvalidDataException("Expected runtime, database and private temporary directories.");
+            if (args.Length == 1 && args[0] == "--probe-limits") { var policy=EngineIsolation.Apply(); Emit(new { type="probe", policy=policy, childProcessBlocked=EngineIsolation.ProbeChildLimit() }); return 0; }
+            if (args.Length != 3 || inputRoot==null) throw new InvalidDataException("Expected runtime through the AppContainer launcher.");
+            var isolation = EngineIsolation.Apply(true);
             string runtime = AbsoluteDirectory(args[0]), database = AbsoluteDirectory(args[1]), temporary = AbsoluteDirectory(args[2]);
             if (!SetDefaultDllDirectories(0x800 | 0x400) || AddDllDirectory(runtime) == IntPtr.Zero) throw new InvalidOperationException("Unable to restrict native library search.");
             IntPtr library = LoadLibraryEx(Path.Combine(runtime, "libclamav.dll"), IntPtr.Zero, 0x100 | 0x800 | 0x400);
@@ -120,6 +125,7 @@ internal static class ClamWorker {
                     if (!message.TryGetValue("path", out value) || !(value is string)) throw new InvalidDataException("Expected file path.");
                     string file = (string)value;
                     if (file.Length > 32700 || file.IndexOf('\0') >= 0 || !Path.IsPathRooted(file) || file.StartsWith("\\\\")) throw new InvalidDataException("Expected local absolute file path.");
+                    if (!Path.GetFullPath(file).StartsWith(inputRoot.TrimEnd('\\')+"\\",StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Only private input snapshots are accepted.");
                     FileAttributes attrs = File.GetAttributes(file);
                     if ((attrs & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0) throw new InvalidDataException("Regular file required.");
                     // Deny concurrent writes/deletes until the hash and native scan finish.

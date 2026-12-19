@@ -4,6 +4,7 @@ const { existsSync, mkdirSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const { verifyRuntime } = require('../runtime-integrity.cjs');
 const clamPackage = require('../assets/clamav-package.json');
+const productVersion = require('../package.json').version;
 if (process.env.ANTICYBERVIRUS_TEST_SOFTWARE_RENDERING === '1') app.disableHardwareAcceleration();
 
 const desktopProfile = path.join(process.env.LOCALAPPDATA || app.getPath('appData'), 'AntiCyberVirus', 'Desktop');
@@ -64,7 +65,7 @@ function createTray() {
 async function watchService() {
   if (quitting || recoveringService || attachedLifetime) return;
   const live = await residentClient.connect(dataDirectory);
-  if (live) { residentSession = live; return; }
+  if (live && live.version === productVersion) { residentSession = live; return; }
   serviceFailures = serviceFailures.filter(time => Date.now() - time < 60000);
   if (serviceFailures.length >= 3) { tray?.setToolTip('AntiCyberVirus · serviço indisponível; nova tentativa em breve'); return; }
   recoveringService = true; refreshTray();
@@ -136,7 +137,7 @@ async function startService() {
   if (!attachedLifetime) {
     const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
     if (clamavRoot) { env.ANTICYBERVIRUS_CLAMAV_ROOT = clamavRoot; env.ANTICYBERVIRUS_CLAMAV_DB = path.join(app.getPath('userData'), 'ClamAV', 'database'); }
-    residentSession = await residentClient.start({ directory: dataDirectory, executable: app.isPackaged ? servicePath() : (process.env.npm_node_execpath || 'node.exe'), args: app.isPackaged ? [] : [path.join(__dirname, '..', 'server.mjs')], env });
+    residentSession = await residentClient.start({ directory: dataDirectory, executable: app.isPackaged ? servicePath() : (process.env.npm_node_execpath || 'node.exe'), args: app.isPackaged ? [] : [path.join(__dirname, '..', 'server.mjs')], env, version: productVersion });
     return residentSession.url;
   }
   return new Promise((resolve, reject) => {

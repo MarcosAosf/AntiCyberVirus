@@ -26,6 +26,7 @@ internal static class EngineIsolation {
     [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
     [DllImport("advapi32.dll", SetLastError=true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
     [DllImport("advapi32.dll", SetLastError=true)] static extern bool GetTokenInformation(IntPtr token, int information, out int data, int size, out int needed);
+    [DllImport("advapi32.dll", SetLastError=true)] static extern bool GetTokenInformation(IntPtr token, int information, IntPtr data, int size, out int needed);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     internal static bool IsAppContainer() {
         IntPtr token;
@@ -36,8 +37,21 @@ internal static class EngineIsolation {
             return value == 1;
         } finally { CloseHandle(token); }
     }
+    internal static int CapabilityCount() {
+        IntPtr token;
+        if (!OpenProcessToken(GetCurrentProcess(), 8, out token)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        try {
+            int needed; GetTokenInformation(token,30,IntPtr.Zero,0,out needed);
+            if (needed<4 || needed>65536) throw new InvalidOperationException("Invalid capability information.");
+            IntPtr data=Marshal.AllocHGlobal(needed);
+            try { if (!GetTokenInformation(token,30,data,needed,out needed)) throw new Win32Exception(Marshal.GetLastWin32Error()); return Marshal.ReadInt32(data); }
+            finally { Marshal.FreeHGlobal(data); }
+        } finally { CloseHandle(token); }
+    }
     static IntPtr job;
-    internal static object Apply() {
+    internal static object Apply(bool requireSandbox = false) {
+        bool contained=IsAppContainer(); int capabilities=contained?CapabilityCount():-1;
+        if (requireSandbox && (!contained || capabilities!=0)) throw new InvalidOperationException("A zero-capability AppContainer is required for parsing.");
         job = CreateJobObject(IntPtr.Zero, null);
         if (job == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "Unable to create engine resource boundary.");
         var limits = new ExtendedLimits();
@@ -50,7 +64,7 @@ internal static class EngineIsolation {
         if (!SetInformationJobObject(job, 15, ref cpu, (uint)Marshal.SizeOf(typeof(CpuLimit)))) throw new Win32Exception(Marshal.GetLastWin32Error(), "Unable to enforce engine CPU budget.");
         if (!AssignProcessToJobObject(job, GetCurrentProcess())) throw new Win32Exception(Marshal.GetLastWin32Error(), "Unable to apply engine process boundary.");
         // The handle intentionally lives until process exit. Closing it early would terminate this process.
-        return new { mode="job-limits", memoryMiB=2048, cpuPercent=25, activeProcesses=1, priority="below-normal", appContainer=IsAppContainer(), networkIsolated=false };
+        return new { mode=requireSandbox?"appcontainer":"job-limits", memoryMiB=2048, cpuPercent=25, activeProcesses=1, priority="below-normal", appContainer=contained, capabilities=capabilities, networkIsolated=requireSandbox, workerPid=Process.GetCurrentProcess().Id };
     }
     internal static bool ProbeChildLimit() {
         try {

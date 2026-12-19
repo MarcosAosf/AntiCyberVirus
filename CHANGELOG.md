@@ -1,5 +1,15 @@
 # Atualizações
 
+## 0.14.0 — 19/12/2026
+
+- AppContainer passa a ser obrigatório no motor residente padrão, com token sem capacidades, limites de recursos e recusa de confirmação com isolamento rebaixado.
+- Launcher usa cópias verificadas por sessão, ACLs apenas nas cópias, ambiente mínimo e lista explícita de três handles herdados para stdio privado.
+- Guardian observa o serviço por handle de processo com identidade de criação conferida; saída do serviço/launcher termina o parser pelo Job Object.
+- Cancelamento, falha e recarga de bases aguardam a limpeza anterior; manutenção preserva sessões ativas, metadados inválidos e caminhos redirecionados.
+- Interface mostra isolamento confirmado e falha do motor; desktop deixa de reutilizar silenciosamente backend de outra versão.
+- Troca de backend usa encerramento autenticado e respeita operações ativas, sem encerrar limpeza/quarentena/restauração em andamento.
+- Testes de AppContainer com pipes, permissões, ambiente, cancelamento, queda do parser/serviço, cópias órfãs, junctions, proteção de sessão ativa e atualização de backend.
+
 ## 0.13.0 — 18/12/2026
 
 - Contagens de cobertura do ClamAV: resultados, limites/análises parciais, erros e não processados; cancelamento preserva o que ficou pendente.

@@ -16,7 +16,7 @@ const child = spawn(path.join(project, 'dist', 'AntiCyberVirusService.exe'), [],
 let live, stderr = '';
 child.stderr.on('data', data => { stderr = (stderr + data).slice(-4000); });
 try {
-  for (let n = 0; n < 100; n++) { live = await resident.connect(data); if (live) break; if (child.exitCode !== null) throw new Error(stderr || 'O serviço compilado encerrou durante a abertura.'); await new Promise(resolve => setTimeout(resolve, 100)); }
+  for (let n = 0; n < 100; n++) { live = await resident.connect(data); if (live) break; if (child.exitCode !== null || child.signalCode) throw new Error(stderr || 'O serviço compilado encerrou durante a abertura.'); await new Promise(resolve => setTimeout(resolve, 100)); }
   if (!live || live.pid !== child.pid) throw new Error('O serviço compilado não confirmou a sessão isolada.');
   const headers = { 'content-type': 'application/json', 'x-anticybervirus-token': live.token };
   if ((await fetch(live.origin + '/api/protection')).status !== 403) throw new Error('A API compilada aceitou acesso sem autenticação.');
@@ -30,11 +30,11 @@ try {
   let job;
   for (let n = 0; n < 600; n++) { job = await fetch(live.origin + '/api/scan/status?id=' + started.id, { headers }).then(response => response.json()); if (job.status !== 'running') break; await new Promise(resolve => setTimeout(resolve, 100)); }
   if (job.status !== 'completed' || job.result?.result !== 'no_detection') throw new Error('A análise compilada não concluiu como esperado.');
-  if (withClamAV && (job.result.clamav?.mode !== 'resident-library' || job.result.clamav?.engine?.info?.isolation?.mode !== 'job-limits' || job.result.clamav?.engine?.integrity?.state !== 'verified')) throw new Error('O motor compilado não confirmou execução, integridade e limites.');
+  if (withClamAV && (job.result.clamav?.mode !== 'resident-library' || job.result.clamav?.engine?.info?.isolation?.mode !== 'appcontainer' || job.result.clamav?.engine?.integrity?.state !== 'verified')) throw new Error('O motor compilado não confirmou execução, integridade e isolamento.');
   if (withClamAV) {
     const coverage = job.result.clamav;
     if (coverage.files_requested !== 1 || coverage.files_processed !== 1 || coverage.files_scanned !== 1 || coverage.files_partial !== 0 || coverage.files_errors !== 0 || coverage.files_unprocessed !== 0 || coverage.findings_total !== 0 || coverage.findings_omitted !== 0) throw new Error('A cobertura do ClamAV compilado não corresponde à fixture benigna.');
-    if (coverage.engine.info.isolation.appContainer !== false) throw new Error('O fluxo padrão não declarou corretamente seu contexto de execução.');
+    if (coverage.engine.info.isolation.appContainer !== true || coverage.engine.info.isolation.capabilities !== 0 || coverage.engine.info.isolation.networkIsolated !== true) throw new Error('O fluxo padrão não confirmou AppContainer sem capacidades de rede.');
   }
   const exited = once(child, 'exit');
   for (let n = 0; ; n++) { try { await resident.shutdown(live); break; } catch (error) { if (n >= 50) throw error; await new Promise(resolve => setTimeout(resolve, 100)); } }
@@ -42,7 +42,7 @@ try {
   if (child.exitCode !== 0) throw new Error('O serviço compilado não encerrou corretamente.');
   console.log(JSON.stringify({ compiled: true, version: job.result.version, result: job.result.result, clamav: job.result.clamav?.mode || 'not-executed', ...(withClamAV ? { integrity: 'verified', limits: job.result.clamav.engine.info.isolation } : {}) }));
 } finally {
-  if (child.exitCode === null) { const exited = once(child, 'exit'); child.kill(); await exited; }
+  if (child.exitCode === null && !child.signalCode) { const exited = once(child, 'exit'); child.kill(); await exited; }
   if (path.dirname(directory) !== path.resolve(os.tmpdir()) || !path.basename(directory).startsWith('acv-compiled-smoke-')) throw new Error('Pasta de teste inválida.');
   await rm(directory, { recursive: true, force: true });
 }

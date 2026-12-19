@@ -20,7 +20,7 @@ test('API: trabalhos, preferências e limpeza de temporário criado pelo teste',
   }
   const child = spawn(process.execPath, ['server.mjs'], { cwd: fileURLToPath(new URL('..', import.meta.url)), env: { ...process.env, LOCALAPPDATA: root, TEMP: temp, TMP: temp }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   t.after(async () => {
-    if (child.exitCode === null) { child.kill(); await once(child, 'exit'); }
+    if (child.exitCode === null && !child.signalCode) { const exit = once(child, 'exit'); child.kill(); await exit; }
     assert.equal(path.dirname(root), path.resolve(os.tmpdir()));
     assert.ok(path.basename(root).startsWith('acv-api-test-'));
     await rm(root, { recursive: true, force: true });

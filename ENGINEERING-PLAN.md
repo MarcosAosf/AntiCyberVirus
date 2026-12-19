@@ -1,6 +1,6 @@
 # Plano técnico do AntiCyberVirus
 
-## Estado atual — 0.13.0
+## Estado atual — 0.14.0
 
 O desktop possui processo de proteção residente por usuário, sessão local privada, reconexão, ícone de bandeja e recuperação supervisionada. O ClamAV oficial pode operar em worker persistente por stdio privado, com verificação de conteúdo, base recarregada após atualização e alternativa explícita por clamscan. A fila e o último inventário do monitor são persistidos atomicamente para repetir apenas análises de leitura. O painel oferece progresso real por arquivo, cobertura e estados de motor/serviço.
 
@@ -8,13 +8,15 @@ Ainda não há serviço privilegiado do SCM, minifiltro de bloqueio por acesso, 
 
 A versão 0.11 acrescenta verificação de integridade do runtime oficial, snapshots privados, validação da identidade de resposta e limites por Job Object Windows. Criptografia e limites de cobertura não são considerados malware automaticamente. Esses controles não equivalem a isolamento de rede ou AppContainer.
 
-Próximas etapas: AppContainer para reduzir permissões do parser, políticas verificáveis, métricas de falsos positivos e atualizações autenticadas do próprio aplicativo. Componentes de bloqueio exigem laboratório Windows/WDK e cadeia de assinatura antes de instalação no endpoint em uso.
+Próximas etapas: ampliar a validação do AppContainer em diferentes versões do Windows, políticas verificáveis, métricas de falsos positivos e atualizações autenticadas do próprio aplicativo. Componentes de bloqueio exigem laboratório Windows/WDK e cadeia de assinatura antes de instalação no endpoint em uso.
 
 A versão 0.12 acrescenta catálogo persistente de alertas separado do histórico de operações, revisão sem exclusão de varreduras, ações de quarentena por identidade e acompanhamento de restauração. A interface reúne filtros e ações na área de proteção. Cancelar a preparação inicial do motor não consome o orçamento de falhas. Os registros locais do catálogo não oferecem autoproteção contra a mesma conta ou administrador.
 
 A versão 0.12.1 permite exportar todos os registros válidos, acompanha a capacidade e oferece remoção por registro revisado com confirmação e controle de revisão. Remover metadados não altera o arquivo original, a quarentena nem as próximas análises. Importação de JSON para autorizar remediação não é suportada.
 
 A versão 0.13 implementa uma prova AppContainer separada do caminho de produção. Ela valida token sem capacidades, permissões de fixtures, negação explícita de saída de rede e Job Object; o ClamAV oficial foi executado sobre fixture benigna dentro desse contexto. A próxima etapa é um launcher de produção com canais privados, lista explícita de handles herdados, ciclo de vida e recuperação verificados. O modo de laboratório é excluído do worker distribuído por compilação condicional. A produção também ganha contagens de cobertura e de detalhes omitidos sem truncar totais de detecção.
+
+A versão 0.14 integra o launcher ao caminho residente padrão: cópias verificadas por sessão, ACLs nas cópias, ambiente mínimo, AppContainer sem capacidades, lista de três handles de pipes, guardian vinculado à identidade do serviço e limpeza protegida de perfis. A confirmação de isolamento é obrigatória; recarga, cancelamento e recuperação criam sessões novas. O desktop confere a versão do backend e respeita operações ativas antes da troca. A arquitetura e os limites estão em `docs/appcontainer-default.md`.
 
 ## Plano original — versão 0.7.3
 

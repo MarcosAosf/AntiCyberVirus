@@ -1,6 +1,6 @@
-# Ponto de retomada — 0.13.0
+# Ponto de retomada — 0.14.0
 
-Atualizado em 18/12/2026.
+Atualizado em 19/12/2026.
 
 ## Entregue e validado
 
@@ -9,6 +9,10 @@ Atualizado em 18/12/2026.
 - Manifesto de 33 componentes oficiais; arquivos alterados, links e componentes extras impedem execução.
 - Cópias privadas verificadas por SHA-256 e comparação da identidade no resultado.
 - Job Object Windows: 2 GiB, 25% da CPU total, prioridade abaixo do normal e criação de processos filhos impedida.
+- AppContainer obrigatório no fluxo residente padrão, com token sem capacidades, ambiente mínimo e apenas três handles de pipes herdados.
+- Runtime, definições e snapshots em cópias privadas por sessão; ACLs das pastas originais são preservadas.
+- Guardian observa identidade e handle do serviço; encerramento do serviço ou launcher termina o parser. Recarga, falha e cancelamento aguardam limpeza.
+- Backend antigo só é substituído por encerramento autenticado, sem operação ativa; versão do produto vem do package.json também no desenvolvimento.
 - Fila e inventário preservados; recuperação repete somente análises de leitura.
 - Encerramento protegido durante limpeza, quarentena e restauração; identificação de processo considera reutilização de PID.
 - Catálogo persistente de até 3.000 alertas independente das últimas 60 operações, com revisão, quarentena, restauração e aviso de capacidade.
@@ -16,15 +20,16 @@ Atualizado em 18/12/2026.
 - Capacidade do catálogo visível, exportação local autenticada e remoção explícita apenas de registros revisados; revisão concorrente impede ação obsoleta.
 - Laboratório AppContainer com token sem capacidades, acesso por ACL a fixtures, negação de saída TCP (10013), bloqueio de filhos e remoção do perfil. ClamAV oficial analisou fixture benigna dentro do contexto isolado.
 - Contagem total do ClamAV independente dos limites de detalhes, cobertura por resultado/limite/erro/pendência e barra expansível na interface.
-- 55 testes locais Windows aprovados: API, interface, catálogo, reinício, cancelamento, exportação, manutenção, contagens de cobertura e prova AppContainer. Consultar também o CI do commit publicado.
-- Serviço compilado validado em perfil isolado, com catálogo autenticado e ClamAV oficial em arquivo benigno; integridade e limites confirmados.
-- Instalador local: `dist-desktop/AntiCyberVirus-Setup-0.13.0-x64.exe`.
+- 62 testes locais Windows aprovados, incluindo a integração padrão do AppContainer, recuperação e atualização de backend. Consultar também o CI do commit publicado.
+- Serviço compilado e desktop extraído do NSIS validados em perfil isolado, com ClamAV oficial em arquivo benigno; integridade, AppContainer, zero capacidades e limites confirmados. Sessões removidas ao encerrar. O teste do payload não modifica registro de instalação ou atalhos.
+- Instalador local: `dist-desktop/AntiCyberVirus-Setup-0.14.0-x64.exe`.
+- Distribuição da versão: release `v0.14.0` com instalador, blockmap e SHA256SUMS; publicação vinculada ao commit aprovado no CI.
 
-Os executáveis ainda não têm assinatura de publicador. O worker normal não tem isolamento de rede ou AppContainer; a prova está separada em `npm run lab:sandbox`, documentada em `docs/appcontainer-lab.md`. Não há bloqueio antes da execução, serviço privilegiado do SCM, provedor AMSI ou registro como antivírus substituto na Segurança do Windows. O projeto não desativa o Defender.
+Os executáveis ainda não têm assinatura de publicador. O AppContainer padrão está descrito em `docs/appcontainer-default.md`; a prova independente permanece em `npm run lab:sandbox`. Não há bloqueio antes da execução, serviço privilegiado do SCM, provedor AMSI ou registro como antivírus substituto na Segurança do Windows. O projeto não desativa o Defender.
 
 ## Próximas prioridades
 
-1. Integrar o AppContainer comprovado em laboratório ao protocolo residente: launcher de produção, stdio privado com lista explícita de handles, ACLs mínimas nas cópias, atualização, cancelamento, recuperação e limpeza de perfis órfãos. Manter a prova real com ClamAV e os testes negativos como critérios de integração.
+1. Ampliar a validação do AppContainer: testes de falhas do sistema de arquivos, compatibilidade em diferentes versões do Windows e corpus benigno. Manter a prova com ClamAV real e os testes negativos como critérios de atualização.
 2. Ampliar a política do catálogo: arquivo histórico por período e métricas de cobertura quando o limite for atingido, sem descartar alertas pendentes automaticamente.
 3. Atualizações autenticadas do próprio aplicativo, com manifesto assinado, prevenção de retrocesso e recuperação após falha.
 4. Ampliar corpus benigno e medições de falso positivo, latência e cobertura. EICAR e testes funcionais não demonstram eficácia de produção.
@@ -32,7 +37,7 @@ Os executáveis ainda não têm assinatura de publicador. O worker normal não t
 
 ## Ajustes técnicos a revisar
 
-- Snapshots órfãos precisam de uma política de manutenção que não confunda cópias em uso por outra instância; não fazer limpeza recursiva genérica.
+- Sessões reconhecidas têm manutenção por identidade do processo e perfil. Cópias legadas de `EngineTemp/Input` não são apagadas automaticamente, pois não possuem metadados de proprietário; não fazer limpeza recursiva genérica.
 - Manter o worker de sondagem em `dist/test-runtime/`, separado do componente em uso.
 - Atualizar versões de `package-lock.json` estruturalmente: apenas `version` e `packages[""].version`. Não substituir versões de dependências transitivas por busca e troca global.
 - O bundle ESM/SEA precisa do `createRequire` do banner para módulos CommonJS internos. O smoke compilado no CI verifica esse caminho.

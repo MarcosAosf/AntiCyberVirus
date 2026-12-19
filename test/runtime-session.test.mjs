@@ -17,7 +17,7 @@ test('serviço residente publica sessão privada, reconecta e encerra por solici
   const child = spawn(process.execPath, ['server.mjs'], { cwd: root, env: { ...process.env, LOCALAPPDATA: directory, TEMP: temp, TMP: temp, ANTICYBERVIRUS_RESIDENT: '1' }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let live;
   t.after(async () => {
-    if (child.exitCode === null) { const exit = once(child, 'exit'); child.kill(); await exit; }
+    if (child.exitCode === null && !child.signalCode) { const exit = once(child, 'exit'); child.kill(); await exit; }
     assert.equal(path.dirname(directory), path.resolve(os.tmpdir())); assert.ok(path.basename(directory).startsWith('acv-session-test-')); await rm(directory, { recursive: true, force: true });
   });
   for (let n = 0; n < 100; n++) { live = await resident.connect(data); if (live) break; await new Promise(resolve => setTimeout(resolve, 100)); }

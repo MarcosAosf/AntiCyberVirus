@@ -744,12 +744,14 @@ async function refreshProtection() {
     for (const root of m.roots) { const li = document.createElement('li'); li.textContent = root; roots.append(li); }
     monitorReportId = m.last?.operationId; $('monitor-report').classList.toggle('hidden', !monitorReportId);
     $('definitions-state').textContent = c.note + (c.checkedAt ? ' Última conferência: ' + new Date(c.checkedAt).toLocaleString('pt-BR') + '.' : '') + (c.nextAttemptAt ? ' Nova tentativa após ' + new Date(c.nextAttemptAt).toLocaleString('pt-BR') + '.' : '');
-    $('definitions-error').textContent = c.error || '';
+    $('definitions-error').textContent = [c.error, data.engine?.error ? 'Motor isolado: ' + data.engine.error : null].filter(Boolean).join(' ');
     if (data.engine?.state === 'ready') $('definitions-state').textContent += ' Motor persistente carregado · ' + (data.engine.info?.signatures || 0).toLocaleString('pt-BR') + ' assinaturas · ' + data.engine.filesScanned + ' arquivo(s) processados.';
-    if (data.engine?.info?.isolation?.mode === 'job-limits') $('definitions-state').textContent += ' Limites do motor: ' + data.engine.info.isolation.memoryMiB + ' MiB de memória e ' + data.engine.info.isolation.cpuPercent + '% da capacidade total de CPU.';
+    if (data.engine?.state === 'ready' && data.engine.info?.isolation?.mode === 'appcontainer') $('definitions-state').textContent += ' Parser em AppContainer sem capacidades de rede · ' + data.engine.info.isolation.memoryMiB + ' MiB de memória · ' + data.engine.info.isolation.cpuPercent + '% da capacidade total de CPU.';
     if (data.engine?.cleanupWarning) $('definitions-error').textContent += ' ' + data.engine.cleanupWarning;
     $('definitions-update').disabled = !c.available || c.state === 'updating';
-    $('clam-state').textContent = clamStateLabel(c); $('clam-detail').textContent = c.note; setDot('clam-dot', c.fresh && c.state === 'ready');
+    $('clam-state').textContent = data.engine?.state === 'failed' ? 'Motor isolado indisponível' : clamStateLabel(c);
+    $('clam-detail').textContent = c.note + (data.engine?.state === 'ready' && data.engine.info?.isolation?.mode === 'appcontainer' ? ' Parser isolado em AppContainer.' : ' O parser isolado é preparado ao iniciar uma análise.');
+    setDot('clam-dot', c.fresh && c.state === 'ready' && data.engine?.state !== 'failed');
   } catch (error) { $('monitor-warning').classList.remove('hidden'); $('monitor-warning').textContent = 'Estado do monitor indisponível: ' + error.message; }
   finally { protectionLoading = false; }
 }

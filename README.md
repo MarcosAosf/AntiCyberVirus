@@ -1,12 +1,26 @@
 # AntiCyberVirus
 
-Aplicativo desktop experimental para Windows com análise local de arquivos, limpeza revisável e um painel de acompanhamento em português. **Versão atual: 0.13.0.**
+Aplicativo desktop experimental para Windows com análise local de arquivos, limpeza revisável e um painel de acompanhamento em português. **Versão atual: 0.14.0.**
+
+[Baixar instalador 0.14.0 para Windows x64](https://github.com/MarcosAosf/AntiCyberVirus/releases/download/v0.14.0/AntiCyberVirus-Setup-0.14.0-x64.exe).
 
 > Complementa a proteção do Windows. Não substitui o Microsoft Defender nem oferece proteção própria em tempo real.
 
 ![Painel unificado do AntiCyberVirus 0.8.0](assets/dashboard-0.8.0.png)
 
 *Captura real da interface em ambiente de teste, com arquivos descartáveis e resultados ilustrativos. Não representa uma avaliação de eficácia antivírus.*
+
+## Novidades da versão 0.14.0
+
+- **AppContainer no fluxo padrão do ClamAV:** o launcher inicia o parser sem capacidades de rede, verifica o token real e aplica também os limites de memória, CPU e processos. A análise não é transferida automaticamente para um parser sem isolamento se essa preparação falhar.
+- **Cópias e permissões por sessão:** runtime oficial verificado, bases e snapshots ficam em uma sessão privada. O parser lê as cópias autorizadas e escreve na pasta de trabalho. As pastas originais não recebem permissões adicionais.
+- **Comunicação privada:** apenas os três handles de stdin/stdout/stderr são herdados. O ambiente do parser é reconstruído sem herdar segredos ou configurações de bibliotecas do usuário.
+- **Ciclo de vida supervisionado:** o parser é associado ao Job antes de executar. O encerramento do launcher ou do serviço termina seu parser. Cancelamento e recarga de definições aguardam a limpeza da sessão anterior.
+- **Recuperação:** sessões reconhecidas de processos encerrados podem ser recolhidas na próxima preparação. PID e data de criação são conferidos; perfis ativos, caminhos redirecionados e registros inválidos são preservados.
+- **Atualização do backend:** ao abrir o desktop novo, um serviço de outra versão só é substituído por encerramento autenticado e sem operação ativa. Uma limpeza ou análise em andamento impede a troca; conclua a operação e abra novamente. Uma interface antiga já aberta deve ser encerrada pela bandeja antes de iniciar a nova versão.
+- **Estado visível:** a interface identifica o parser em AppContainer e apresenta falhas de isolamento como motor indisponível.
+
+Arquitetura, validação e limites estão em [docs/appcontainer-default.md](docs/appcontainer-default.md). O AppContainer reduz permissões do parser; não oferece bloqueio antes da execução, autoproteção contra a mesma conta/administrador nem registro como antivírus substituto na Segurança do Windows.
 
 ## Novidades da versão 0.13.0
 
@@ -16,7 +30,7 @@ Aplicativo desktop experimental para Windows com análise local de arquivos, lim
 - **AppContainer em laboratório:** launcher descartável sem capacidades de rede, ambiente de variáveis mínimo e ACLs alteradas apenas nas fixtures temporárias. Verifica leitura autorizada, escrita na pasta de trabalho, leitura privada negada, escrita em fonte negada, saída de rede negada e criação de filho bloqueada. O teste remove o perfil ao encerrar.
 - **ClamAV real no laboratório:** compilação especial analisa uma fixture benigna usando cópias verificadas do runtime oficial e das definições. O modo especial não é compilado no worker distribuído.
 
-O AppContainer ainda **não é o caminho padrão da análise**. A integração com o protocolo privado, atualização de bases, recuperação, cancelamento e instalador precisa ser concluída e validada. O worker normal continua com limites por Job Object; não declarar isolamento de rede para esse fluxo.
+Na versão 0.13.0 o AppContainer era uma prova separada. A integração ao caminho padrão está na versão 0.14.0, descrita acima.
 
 Execução, controles e limites da prova estão em [docs/appcontainer-lab.md](docs/appcontainer-lab.md). O comando `npm run lab:sandbox` não usa malware real nem altera o runtime instalado.
 
@@ -120,8 +134,8 @@ Também é possível abrir pelo arquivo `start-desktop.cmd` após instalar as de
 Artefatos gerados localmente:
 
 - Serviço: `dist/AntiCyberVirusService.exe`.
-- Portátil: `dist-desktop/AntiCyberVirus-0.13.0-x64.exe` (gerado por `npm run build:desktop`).
-- Instalador: `dist-desktop/AntiCyberVirus-Setup-0.13.0-x64.exe`.
+- Portátil: `dist-desktop/AntiCyberVirus-0.14.0-x64.exe` (gerado por `npm run build:desktop`).
+- Instalador: `dist-desktop/AntiCyberVirus-Setup-0.14.0-x64.exe`.
 
 Os executáveis locais ainda estão **sem assinatura digital de publicador**. A assinatura depende da configuração de um certificado de publicação. O build não publica nem instala o aplicativo automaticamente. Instaladores e pacotes de terceiros não são armazenados no histórico Git.
 
@@ -187,9 +201,9 @@ Na auditoria local de 13/12/2026, a atualização de `tar` para a série 8 remov
 
 ## Validação e documentação
 
-A versão 0.13.0 passou em **55 testes locais no Windows**, incluindo persistência e limite do catálogo, ações após expiração do histórico, recusa de conteúdo alterado, reinício com quarentena, restauração, revisão, paginação, textos não interpretados como HTML e interface compacta. Também cobrem exportação, download, capacidade, manutenção de registros, nova detecção concorrente, contagens sem truncamento, cancelamento e prova AppContainer. O estado e os próximos passos estão em [RETOMADA.md](RETOMADA.md).
+A versão 0.14.0 passou em **62 testes locais no Windows**, incluindo persistência e limite do catálogo, quarentena, restauração, revisão, exportação, interface e contagens de cobertura. A integração padrão acrescenta provas de pipes privados, permissões, ambiente sem segredos herdados, cancelamento, queda do parser/serviço, limpeza de sessões, preservação de destinos de junctions e troca segura do backend antigo. O estado e os próximos passos estão em [RETOMADA.md](RETOMADA.md).
 
-O instalador 0.13.0 foi gerado localmente. O serviço compilado foi verificado em perfil isolado, com autenticação do catálogo e da exportação, capacidade e análise de arquivo benigno pelo ClamAV oficial, integridade verificada, novos contadores de cobertura e limites do Job Object confirmados. O caminho padrão confirmou `appContainer: false`. Separadamente, o laboratório executou o ClamAV 1.5.5 com mais de 3,6 milhões de assinaturas em AppContainer sobre uma fixture benigna. O instalador ainda não tem assinatura de publicador.
+O instalador 0.14.0 foi gerado e seu payload NSIS foi extraído e executado em perfil isolado. O serviço compilado e o desktop empacotado analisaram arquivo benigno pelo ClamAV 1.5.5, com integridade verificada e mais de 3,6 milhões de assinaturas. O caminho padrão confirmou `appContainer: true`, `capabilities: 0` e os limites de CPU/memória/processos. A validação conferiu a remoção das sessões ao encerrar. O teste não altera atalhos ou o registro de instalação existente. O instalador ainda não tem assinatura de publicador.
 
 A versão 0.11.0 acrescenta testes de integridade, snapshots, orçamento do processo, rejeição de respostas com outro SHA-256 e reutilização de PID. A versão 0.10.0 acrescentou testes do motor persistente, recuperação da fila, sessão privada, fechamento de janela e recuperação após falha. A versão 0.9.0 passou em **23 testes locais**, incluindo atualização/cancelamento do ClamAV, fila e estabilidade do monitor, limites e cobertura, além dos testes anteriores, cobrindo API, interface adaptável, recarga durante limpeza, relatório agrupado, exportação, recuperação após interrupção, cache por conteúdo e integridade da quarentena. Os testes Windows usam diretórios isolados e arquivos descartáveis criados pelo próprio teste. O ClamAV oficial foi executado com definições reais sobre um arquivo benigno e sobre um arquivo descartável acima do limite de tamanho; limites de cobertura não são classificados como malware. Os testes simulados de atualização não substituem esse teste de integração nem uma avaliação independente de eficácia.
 

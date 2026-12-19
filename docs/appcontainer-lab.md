@@ -1,6 +1,6 @@
 # Laboratório AppContainer
 
-Este laboratório é separado da análise normal do AntiCyberVirus. O launcher não é distribuído com o instalador nem pode ser selecionado pela API do aplicativo. Ele prepara somente fixtures descartáveis e cria um perfil AppContainer por execução, sem capacidades de rede.
+Este laboratório é separado da análise normal do AntiCyberVirus. Seu launcher de prova não é distribuído com o instalador nem pode ser selecionado pela API do aplicativo. Ele prepara somente fixtures descartáveis e cria um perfil AppContainer por execução, sem capacidades de rede. A versão 0.14.0 integra outro launcher ao [fluxo padrão](appcontainer-default.md).
 
 ## Executar
 
@@ -38,8 +38,8 @@ Essa opção verifica o manifesto oficial antes e depois da cópia, copia apenas
 
 A prova foi executada localmente com ClamAV oficial e mais de 3,6 milhões de assinaturas. Isso verifica compatibilidade e os controles descritos; não mede eficácia contra malware nem comprova uma sandbox completa. O AppContainer comum também tem acesso a recursos de sistema compartilhados com aplicativos, conforme a política do Windows. Ele não equivale a LPAC nem a uma máquina virtual.
 
-O worker de produção continua com Job Object, sem AppContainer ou isolamento de rede declarado. A propriedade `appContainer` informa o token real; `networkIsolated: false` no relatório de limites continua descrevendo apenas o alcance desses limites. A prova de rede do laboratório é registrada separadamente.
+Na versão 0.13.0 a produção usava apenas Job Object. Na versão 0.14.0 o fluxo padrão exige AppContainer e zero capacidades. O relatório do probe de limites do laboratório continua indicando `networkIsolated: false`, pois esse probe descreve apenas os limites; a prova de rede é registrada separadamente.
 
-Antes da integração padrão, faltam o launcher com stdio privado e lista explícita de handles herdados, concessões mínimas para runtime/bases/snapshots, atualização de definições, cancelamento e recuperação, manutenção de perfis órfãos e validação do instalador. Não conceder ao parser acesso às pastas pessoais originais.
+A integração padrão da versão 0.14.0 cobre stdio privado e lista explícita de handles herdados, cópias de runtime/bases/snapshots, cancelamento, recarga e recuperação. Não conceder ao parser acesso às pastas pessoais originais. A documentação do fluxo padrão mantém os limites e próximos passos.
 
 O desenho usa as APIs documentadas pela Microsoft para [iniciar AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer), [criar seu perfil](https://learn.microsoft.com/en-us/windows/win32/api/userenv/nf-userenv-createappcontainerprofile) e [criar o processo com atributos explícitos](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw).

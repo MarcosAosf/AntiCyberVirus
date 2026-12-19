@@ -22,7 +22,7 @@ test('catálogo na API preserva achado após 60 operações, recusa conteúdo al
   await writeFile(path.join(journal, oldId + '.json'), JSON.stringify({ version: 1, id: oldId, kind: 'scan', status: 'completed', startedAt: at, finishedAt: at, result: report }));
   const project = fileURLToPath(new URL('..', import.meta.url)); let child, live;
   t.after(async () => {
-    if (child?.exitCode === null) { const exit = once(child, 'exit'); child.kill(); await exit; }
+    if (child?.exitCode === null && !child.signalCode) { const exit = once(child, 'exit'); child.kill(); await exit; }
     assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('acv-threat-api-')); await rm(root, { recursive: true, force: true });
   });
   async function launch() {

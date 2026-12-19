@@ -20,8 +20,8 @@ test('interface compacta: gráficos, painel de detalhes, diálogos e atalhos', {
   await page.locator('#result-coverage summary').filter({ hasText: 'Ver outros 2 motivos' }).click();
   assert.equal(await page.locator('#result-coverage p').filter({ hasText: 'Limite cinco' }).isVisible(), true);
   await page.locator('#workspace-close').click();
-  let monitorEnabled = false;
-  await page.route('**/api/protection', route => route.fulfill({ json: { monitor: { enabled: monitorEnabled, queued: 4, processed: 2, dropped: 1, roots: ['C:\\Exemplo\\Downloads'], warning: 'Fila de teste', note: 'Não bloqueia execução.', findings: 1, lastFinding: { operationId: 'fixture', result: 'test_signature', path: 'C:\\Exemplo\\teste.txt' } }, clamav: { available: true, state: 'stale', fresh: false, note: 'Definições de teste sem atualização confirmada.', error: 'Falha de teste' } } }));
+  let monitorEnabled = false, engineState = null;
+  await page.route('**/api/protection', route => route.fulfill({ json: { monitor: { enabled: monitorEnabled, queued: 4, processed: 2, dropped: 1, roots: ['C:\\Exemplo\\Downloads'], warning: 'Fila de teste', note: 'Não bloqueia execução.', findings: 1, lastFinding: { operationId: 'fixture', result: 'test_signature', path: 'C:\\Exemplo\\teste.txt' } }, clamav: { available: true, state: engineState ? 'ready' : 'stale', fresh: !!engineState, note: 'Definições de teste.', error: 'Falha de teste' }, engine: engineState ? { state: engineState, error: engineState === 'failed' ? 'Isolamento indisponível na fixture' : null, filesScanned: 1, info: { signatures: 1, isolation: { mode: 'appcontainer', memoryMiB: 2048, cpuPercent: 25 } } } : undefined } }));
   await page.route('**/api/protection/monitor', async route => { monitorEnabled = route.request().postDataJSON().enabled; await route.fulfill({ json: { enabled: monitorEnabled } }); });
   await page.evaluate(() => refreshProtection());
   await page.locator('#monitor-enabled').check();
@@ -33,6 +33,13 @@ test('interface compacta: gráficos, painel de detalhes, diálogos e atalhos', {
   await page.locator('#monitor-enabled').uncheck();
   await page.waitForFunction(() => !document.querySelector('#monitor-enabled').disabled);
   assert.equal(monitorEnabled, false);
+  engineState = 'ready'; await page.evaluate(() => refreshProtection());
+  await page.waitForFunction(() => document.querySelector('#definitions-state').textContent.includes('Parser em AppContainer'));
+  assert.match(await page.locator('#clam-dot').getAttribute('class'), /good/);
+  engineState = 'failed'; await page.evaluate(() => refreshProtection());
+  await page.waitForFunction(() => document.querySelector('#clam-state').textContent.includes('indisponível'));
+  assert.match(await page.locator('#definitions-error').textContent(), /Isolamento indisponível/); assert.doesNotMatch(await page.locator('#clam-dot').getAttribute('class'), /good/);
+  engineState = null;
   const bounds = await app.evaluate(({ BrowserWindow, screen }) => ({ window: BrowserWindow.getAllWindows()[0].getBounds(), area: screen.getPrimaryDisplay().workArea }));
   assert.ok(bounds.window.height <= bounds.area.height && bounds.window.width <= bounds.area.width);
   for (const width of [1280, 960, 720, 390]) {

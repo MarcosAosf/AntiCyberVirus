@@ -44,7 +44,7 @@ export async function runSandboxLab({ withClamAV = false } = {}) {
         }
         if (!copied && base !== 'bytecode') throw new Error('Definições main e daily são necessárias para a prova real.');
       }
-      await exec(compiler, ['/nologo', '/optimize+', '/platform:x64', '/target:exe', '/define:SANDBOX_LAB', '/reference:System.Web.Extensions.dll', '/out:' + path.join(root, 'run', 'LabClamWorker.exe'), path.join(project, 'native', 'ClamWorker.cs'), path.join(project, 'native', 'EngineIsolation.cs')], { windowsHide: true, timeout: 30000 });
+      await exec(compiler, ['/nologo', '/optimize+', '/platform:x64', '/target:exe', '/define:SANDBOX_LAB', '/reference:System.Web.Extensions.dll', '/out:' + path.join(root, 'run', 'LabClamWorker.exe'), path.join(project, 'native', 'ClamWorker.cs'), path.join(project, 'native', 'EngineIsolation.cs'), path.join(project, 'native', 'SandboxLauncher.cs')], { windowsHide: true, timeout: 30000 });
     }
     const { stdout } = await exec(binary, [withClamAV ? '--launch-clamav' : '--launch', root], { windowsHide: true, timeout: withClamAV ? 225000 : 45000, maxBuffer: 128 * 1024 });
     const result = JSON.parse(stdout.trim());

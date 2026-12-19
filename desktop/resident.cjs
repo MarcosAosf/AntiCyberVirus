@@ -16,13 +16,24 @@ async function connect(directory, { timeout = 1500 } = {}) {
     let body = '';
     for await (const chunk of response.body) { body += Buffer.from(chunk).toString('utf8'); if (Buffer.byteLength(body) > 16384) throw new Error('Resposta da sessão acima do limite.'); }
     const live = JSON.parse(body);
-    if (live.session !== record.session || live.pid !== record.pid || live.product !== record.product || live.protocol !== 1) return null;
+    if (live.session !== record.session || live.pid !== record.pid || live.product !== record.product || live.protocol !== 1 || live.version !== record.version) return null;
     return { ...record, token, origin: url.origin };
   } catch { return null; }
 }
-async function start({ directory, executable, args, env, timeout = 30000, launch = spawn }) {
+async function start({ directory, executable, args, env, timeout = 30000, launch = spawn, version }) {
   const existing = await connect(directory);
-  if (existing) return { ...existing, reused: true };
+  if (existing && (!version || existing.version === version)) return { ...existing, reused: true };
+  if (existing) {
+    try { await shutdown(existing); }
+    catch (error) { throw new Error('O serviço da versão anterior precisa concluir a operação antes da atualização. ' + error.message); }
+    const deadline = Date.now() + 15000;
+    for (;;) {
+      const live = await connect(directory);
+      if (!live) break;
+      if (Date.now() >= deadline) throw new Error('A versão anterior ainda está encerrando. Aguarde e abra o aplicativo novamente.');
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+  }
   const child = launch(executable, args, { env: { ...env, ANTICYBERVIRUS_RESIDENT: '1' }, detached: true, windowsHide: true, stdio: 'ignore' });
   let failure;
   child.once('error', error => { failure = error; }); child.unref();
@@ -30,8 +41,11 @@ async function start({ directory, executable, args, env, timeout = 30000, launch
   while (Date.now() < deadline) {
     if (failure) throw failure;
     const live = await connect(directory);
-    if (live) return { ...live, reused: live.pid !== child.pid };
-    if (child.exitCode !== null) throw new Error('O serviço de proteção encerrou antes de ficar pronto. Verifique se uma versão anterior ainda está em execução.');
+    if (live) {
+      if (version && live.version !== version) throw new Error('Outra versão do serviço voltou a iniciar. Encerre a versão anterior pela bandeja antes de abrir esta atualização.');
+      return { ...live, reused: live.pid !== child.pid };
+    }
+    if (child.exitCode !== null || child.signalCode) throw new Error('O serviço de proteção encerrou antes de ficar pronto. Verifique se uma versão anterior ainda está em execução.');
     await new Promise(resolve => setTimeout(resolve, 150));
   }
   // Do not terminate another process or a scan merely because discovery timed out.
