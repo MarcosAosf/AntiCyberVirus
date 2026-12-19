@@ -89,6 +89,21 @@ export class ThreatCatalog {
       await this.put(next); this.state.revision++; await this.saveState(); return structuredClone(next);
     });
   }
+  removeReviewed(id, expectedRevision) {
+    return this.mutate(async () => {
+      if (expectedRevision !== this.state.revision) throw new Error('O catálogo mudou. Atualize a lista e confira o registro novamente.');
+      const record = this.records.get(id);
+      if (!record || record.state !== 'reviewed') throw new Error('Somente registros revisados podem ser removidos do catálogo.');
+      await unlink(path.join(this.directory, record.id + '.json'));
+      this.records.delete(id); this.state.revision++; await this.saveState();
+      return { removed: id, sourceFilesModified: false, summary: this.summary() };
+    });
+  }
+  async exportRecords() {
+    await this.queue;
+    if (!this.available || this.closing) throw new Error(this.warning || 'O catálogo não está disponível.');
+    return { schema: 'anticybervirus.threat-catalog', version: 1, generatedAt: new Date().toISOString(), summary: this.summary(), items: this.list({ filter: 'all', limit: this.limit }).items };
+  }
   quarantined(file, hash, quarantineId) {
     return this.mutate(async () => {
       const record = this.records.get(identity(file, hash)); if (!record) return null;
@@ -116,7 +131,7 @@ export class ThreatCatalog {
   summary() {
     const counts = { pending: 0, reviewed: 0, quarantined: 0, restored: 0 };
     for (const record of this.records.values()) counts[record.state]++;
-    return { available: this.available, ...counts, attention: counts.pending + counts.restored, total: this.records.size, revision: this.state.revision, overflow: this.state.overflow, warning: [this.warning, this.state.overflow ? 'Limite do catálogo atingido: há achados sem registro próprio; confira os relatórios das análises.' : null].filter(Boolean).join(' ') || null };
+    return { available: this.available, ...counts, attention: counts.pending + counts.restored, total: this.records.size, capacity: { limit: this.limit, used: this.records.size + this.invalidCount, invalid: this.invalidCount, free: this.limit - this.records.size - this.invalidCount }, revision: this.state.revision, overflow: this.state.overflow, warning: [this.warning, this.state.overflow ? 'Houve achados sem registro próprio por falta de espaço; confira os relatórios das análises e faça nova análise após liberar espaço.' : null].filter(Boolean).join(' ') || null };
   }
   list({ filter = 'attention', offset = 0, limit = 50 } = {}) {
     const records = [...this.records.values()].filter(record => filter === 'all' || (filter === 'attention' ? attention(record) : record.state === filter)).sort((a, b) => b.lastSeen.localeCompare(a.lastSeen) || a.id.localeCompare(b.id));

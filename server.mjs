@@ -204,6 +204,19 @@ async function handleRequest(req, res) {
     try { return send(res, 200, JSON.stringify(await threats.review(body.id))); }
     catch (error) { return send(res, 409, JSON.stringify({ error: error.message })); }
   }
+  if (req.method === 'GET' && url.pathname === '/api/threats/export') {
+    try {
+      const report = await threats.exportRecords();
+      res.setHeader('content-disposition', 'attachment; filename="AntiCyberVirus-alertas.json"');
+      return send(res, 200, JSON.stringify({ ...report, productVersion: VERSION }));
+    } catch (error) { return send(res, 503, JSON.stringify({ error: error.message })); }
+  }
+  if (req.method === 'POST' && url.pathname === '/api/threats/remove') {
+    const body = await readJson(req);
+    if (typeof body.id !== 'string' || !/^[a-f0-9]{64}$/.test(body.id) || !Number.isSafeInteger(body.revision) || body.revision < 0) return send(res, 400, JSON.stringify({ error: 'Identidade ou revisão do catálogo inválida.' }));
+    try { return send(res, 200, JSON.stringify(await threats.removeReviewed(body.id, body.revision))); }
+    catch (error) { return send(res, 409, JSON.stringify({ error: error.message })); }
+  }
   if (req.method === 'GET' && url.pathname === '/api/dashboard') {
     const records = [...operations.records.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
     const review = records.find(record => record.result?.space);

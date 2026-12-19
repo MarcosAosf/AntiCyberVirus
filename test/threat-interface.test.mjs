@@ -4,18 +4,25 @@ import { launchFixture } from '../test-support/ui.mjs';
 
 test('catálogo na interface: revisão, paginação, conteúdo como texto e layout compacto', { skip: process.platform !== 'win32', timeout: 90000 }, async t => {
   const { page, errors } = await launchFixture(t);
-  let reviewed = false, reviewRequests = 0;
-  const summary = () => ({ available: true, total: 51, attention: reviewed ? 50 : 51, quarantined: 0, reviewed: reviewed ? 1 : 0, restored: 0, revision: reviewed ? 2 : 1 });
+  let reviewed = false, reviewRequests = 0, removed = false, removeRequests = 0;
+  const summary = () => ({ available: true, total: removed ? 50 : 51, attention: reviewed ? 50 : 51, quarantined: 0, reviewed: reviewed && !removed ? 1 : 0, restored: 0, revision: removed ? 3 : reviewed ? 2 : 1, capacity: { limit: 3000, used: removed ? 50 : 51, free: removed ? 2950 : 2949, invalid: 0 } });
   const entry = { id: 'a'.repeat(64), sha256: 'b'.repeat(64), path: 'C:\\Exemplo\\' + 'diretorio-longo-'.repeat(18) + '\\arquivo.txt', labels: ['<img src=x onerror=alert(1)> Fixture textual'], verdict: 'suspicious', state: 'pending', occurrences: 1, lastSeen: new Date().toISOString() };
   await page.route('**/api/threats?*', route => {
     const offset = Number(new URL(route.request().url()).searchParams.get('offset') || 0);
-    return route.fulfill({ json: { summary: summary(), items: offset ? [{ ...entry, id: 'c'.repeat(64), labels: ['Segunda página'] }] : [{ ...entry, state: reviewed ? 'reviewed' : 'pending' }], total: 51, offset, hasMore: !offset } });
+    return route.fulfill({ json: { summary: summary(), items: removed ? [] : offset ? [{ ...entry, id: 'c'.repeat(64), labels: ['Segunda página'] }] : [{ ...entry, state: reviewed ? 'reviewed' : 'pending' }], total: removed ? 0 : 51, offset, hasMore: !removed && !offset } });
   });
   await page.route('**/api/threats/review', async route => { reviewed = true; reviewRequests++; await route.fulfill({ json: { state: 'reviewed' } }); });
+  await page.route('**/api/threats/export', route => route.fulfill({ json: { schema: 'anticybervirus.threat-catalog', items: [entry] } }));
+  await page.route('**/api/threats/remove', async route => { assert.equal(route.request().postDataJSON().revision, 2); removed = true; removeRequests++; await route.fulfill({ json: { removed: entry.id } }); });
   await page.locator('#open-threats').click();
   await page.locator('#threat-catalog-list .catalog-item').waitFor();
   assert.equal(await page.locator('#threat-catalog-list img').count(), 0);
   assert.match(await page.locator('#threat-catalog-list').textContent(), /<img src=x/);
+  assert.equal(await page.locator('#threat-catalog-list button').filter({ hasText: 'Remover registro' }).count(), 0);
+  assert.match(await page.locator('#catalog-capacity-label').textContent(), /51 de 3000/);
+  await page.locator('#threat-catalog > details summary').click();
+  const download = page.waitForEvent('download'); await page.locator('#export-threats').click(); const exported = await download;
+  assert.match(exported.suggestedFilename(), /^AntiCyberVirus-alertas-\d{4}-\d{2}-\d{2}\.json$/); await exported.cancel();
   await page.locator('#threat-catalog-list button').filter({ hasText: 'Marcar revisado' }).click();
   await page.locator('#app-dialog[open]').waitFor(); await page.locator('#app-dialog-accept').click();
   await page.waitForFunction(() => document.querySelector('#threat-catalog-list').textContent.includes('Revisado'));
@@ -27,5 +34,12 @@ test('catálogo na interface: revisão, paginação, conteúdo como texto e layo
   await page.setViewportSize({ width: 390, height: 720 });
   const layout = await page.evaluate(() => { const panel = document.querySelector('.workspace-content'); return { width: panel.clientWidth, scroll: panel.scrollWidth }; });
   assert.ok(layout.scroll <= layout.width + 1);
+  await page.locator('#threat-catalog-list details summary').filter({ hasText: 'Manutenção do registro' }).click();
+  await page.locator('#threat-catalog-list button').filter({ hasText: 'Remover registro' }).click();
+  await page.locator('#app-dialog[open]').waitFor(); await page.locator('#app-dialog-cancel').click(); assert.equal(removeRequests, 0);
+  await page.locator('#threat-catalog-list button').filter({ hasText: 'Remover registro' }).click();
+  await page.locator('#app-dialog[open]').waitFor(); await page.locator('#app-dialog-accept').click();
+  await page.waitForFunction(() => document.querySelector('#threat-catalog-list').textContent.includes('Nenhum achado'));
+  assert.equal(removeRequests, 1);
   assert.deepEqual(errors, []);
 });

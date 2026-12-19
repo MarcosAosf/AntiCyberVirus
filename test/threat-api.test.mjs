@@ -37,7 +37,11 @@ test('catálogo na API preserva achado após 60 operações, recusa conteúdo al
   }
   await launch();
   assert.equal((await fetch(live.origin + '/api/threats')).status, 403);
+  assert.equal((await fetch(live.origin + '/api/threats/export')).status, 403);
+  assert.equal((await fetch(live.origin + '/api/threats/remove', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 403);
   const first = await request('/api/threats'); assert.equal(first.data.summary.attention, 1); const id = first.data.items[0].id;
+  const exported = await request('/api/threats/export'); assert.equal(exported.status, 200); assert.equal(exported.data.items[0].id, id); assert.equal(exported.data.schema, 'anticybervirus.threat-catalog');
+  assert.equal((await request('/api/threats/remove', { id, revision: first.data.summary.revision })).status, 409);
   for (let n = 0; n < 61; n++) {
     const start = await request('/api/scan', { target: clean, engines: [] }); assert.equal(start.status, 202);
     for (let poll = 0; ; poll++) {
@@ -63,5 +67,9 @@ test('catálogo na API preserva achado após 60 operações, recusa conteúdo al
   await request('/api/threats/review', { id }); assert.equal((await request('/api/threats')).data.summary.attention, 0);
   const exit = once(child, 'exit'); await resident.shutdown(live); await exit;
   await launch(); assert.equal((await request('/api/threats?filter=all')).data.items[0].state, 'reviewed');
+  const current = await request('/api/threats');
+  assert.equal((await request('/api/threats/remove', { id, revision: current.data.summary.revision - 1 })).status, 409);
+  assert.equal((await request('/api/threats/remove', { id, revision: current.data.summary.revision })).status, 200);
+  assert.equal((await request('/api/threats/export')).data.items.length, 0); assert.equal(await readFile(original, 'utf8'), content);
   const finish = once(child, 'exit'); await resident.shutdown(live); await finish;
 });

@@ -52,3 +52,33 @@ test('resultado tardio não desfaz quarentena; arquivo reaparecido volta a pedir
   await writeFile(file, 'fixture benigna recriada'); await catalog.ingest(data, 'new-result'); assert.equal(catalog.get(item.id).state, 'pending');
   await catalog.close();
 });
+
+test('exportação inclui todos os estados sem mudar a revisão ou expor conteúdo dos arquivos', async t => {
+  const { catalog } = await fixture(t);
+  await catalog.ingest(report('pendente.txt'), 'pending'); await catalog.ingest(report('revisado.txt'), 'reviewed'); await catalog.ingest(report('quarentena.txt'), 'quarantined');
+  const items = catalog.list({ filter: 'all' }).items;
+  await catalog.review(items.find(item => item.path.endsWith('revisado.txt')).id);
+  const contained = items.find(item => item.path.endsWith('quarentena.txt')); await catalog.quarantined(contained.path, contained.sha256, 'fixture');
+  const before = catalog.summary(), exported = await catalog.exportRecords();
+  assert.deepEqual(new Set(exported.items.map(item => item.state)), new Set(['pending', 'reviewed', 'quarantined']));
+  assert.equal(exported.schema, 'anticybervirus.threat-catalog'); assert.equal(exported.items.length, 3); assert.deepEqual(catalog.summary(), before);
+  assert.deepEqual(before.capacity, { limit: 3000, used: 3, invalid: 0, free: 2997 });
+  await catalog.close(); await assert.rejects(catalog.exportRecords(), /disponível/);
+});
+
+test('manutenção recusa pendências, quarentena e revisões antigas; remoção não apaga origem e nova detecção reaparece', async t => {
+  const { catalog, directory } = await fixture(t); const file = path.join(directory, 'benigno.txt'); await writeFile(file, 'fixture benigna');
+  const data = report(file); await catalog.ingest(data, 'first'); const item = catalog.list().items[0];
+  await assert.rejects(catalog.removeReviewed(item.id, catalog.summary().revision), /Somente/);
+  await catalog.quarantined(item.path, item.sha256, 'fixture'); await assert.rejects(catalog.removeReviewed(item.id, catalog.summary().revision), /Somente/);
+  await catalog.restored({ id: 'fixture', previousPath: item.path, sha256: item.sha256, bytes: 15 }, item.path);
+  await assert.rejects(catalog.removeReviewed(item.id, catalog.summary().revision), /Somente/);
+  await catalog.review(item.id); const oldRevision = catalog.summary().revision;
+  const detection = catalog.ingest(data, 'new-detection'); const removal = catalog.removeReviewed(item.id, oldRevision);
+  await detection; await assert.rejects(removal, /mudou/); assert.equal(catalog.get(item.id).state, 'pending');
+  await catalog.review(item.id); const removed = await catalog.removeReviewed(item.id, catalog.summary().revision);
+  assert.equal(removed.sourceFilesModified, false); assert.equal(await readFile(file, 'utf8'), 'fixture benigna'); assert.equal(catalog.summary().capacity.free, 3000);
+  await catalog.close(); const recovered = await new ThreatCatalog(directory).initialize();
+  await recovered.ingest(data, 'new-detection'); assert.equal(recovered.summary().total, 0);
+  await recovered.ingest(data, 'after-maintenance'); assert.equal(recovered.get(item.id).state, 'pending'); await recovered.close();
+});

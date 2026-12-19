@@ -23,6 +23,9 @@ try {
   if ((await fetch(live.origin + '/api/threats')).status !== 403) throw new Error('O catálogo compilado aceitou acesso sem autenticação.');
   const catalog = await fetch(live.origin + '/api/threats', { headers }).then(response => response.json());
   if (!catalog.summary?.available || catalog.summary.total !== 0 || catalog.items?.length !== 0) throw new Error('O catálogo compilado não iniciou corretamente no perfil isolado.');
+  if ((await fetch(live.origin + '/api/threats/export')).status !== 403) throw new Error('A exportação compilada aceitou acesso sem autenticação.');
+  const exported = await fetch(live.origin + '/api/threats/export', { headers }).then(response => response.json());
+  if (exported.schema !== 'anticybervirus.threat-catalog' || exported.items?.length !== 0 || !exported.summary?.capacity?.free) throw new Error('A exportação compilada não confirmou os registros e a capacidade do catálogo.');
   const started = await fetch(live.origin + '/api/scan', { method: 'POST', headers, body: JSON.stringify({ target: path.join(project, 'LICENSE'), engines: withClamAV ? ['clamav'] : [] }) }).then(response => response.json());
   let job;
   for (let n = 0; n < 600; n++) { job = await fetch(live.origin + '/api/scan/status?id=' + started.id, { headers }).then(response => response.json()); if (job.status !== 'running') break; await new Promise(resolve => setTimeout(resolve, 100)); }

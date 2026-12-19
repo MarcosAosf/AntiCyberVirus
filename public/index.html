@@ -87,6 +87,8 @@
         <p class="hint">Os achados ficam separados do histórico de operações. Marcar como revisado registra sua decisão; uma nova detecção volta a pedir revisão.</p>
         <div class="threat-controls"><label for="threat-filter">Mostrar</label><select id="threat-filter"><option value="attention">Para revisar</option><option value="all">Todos</option><option value="quarantined">Em quarentena</option><option value="reviewed">Revisados</option><option value="restored">Restaurados</option></select></div>
         <p id="catalog-summary" class="hint" aria-live="polite">Carregando catálogo…</p>
+        <div class="catalog-capacity"><label for="catalog-meter">Capacidade do catálogo <span id="catalog-capacity-label">Consultando…</span></label><meter id="catalog-meter" min="0" max="3000" value="0">0</meter></div>
+        <details class="advanced-options"><summary>Exportação e manutenção</summary><p class="hint">O JSON inclui todos os registros válidos, caminhos e hashes. Nos itens revisados, você pode remover apenas o registro do catálogo. Arquivos e quarentena são preservados; novas detecções continuam sendo registradas.</p><button id="export-threats" class="secondary">Exportar catálogo JSON</button></details>
         <p id="threat-catalog-warning" class="info-banner hidden" role="status"></p>
         <div id="threat-catalog-list" class="program-list"></div>
         <div class="threat-pagination"><button id="threat-previous" class="secondary" disabled>Anterior</button><span id="threat-page" class="hint"></span><button id="threat-next" class="secondary" disabled>Próxima</button></div>

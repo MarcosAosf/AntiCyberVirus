@@ -772,6 +772,11 @@ function applyCatalogSummary(summary) {
   $('threat-pending-count').textContent = summary.available ? summary.attention : 'indisponível';
   $('open-threats').classList.toggle('has-alerts', summary.attention > 0 || !summary.available);
   $('catalog-summary').textContent = summary.total + ' registro(s) · ' + summary.attention + ' para revisar · ' + summary.quarantined + ' em quarentena · ' + summary.reviewed + ' revisados';
+  const capacity = summary.capacity;
+  $('catalog-capacity-label').textContent = capacity ? capacity.used + ' de ' + capacity.limit + ' posições · ' + capacity.free + ' livres' + (capacity.invalid ? ' · ' + capacity.invalid + ' registro(s) inválido(s) preservado(s)' : '') : 'Indisponível';
+  $('catalog-meter').max = capacity?.limit || 3000; $('catalog-meter').value = capacity?.used || 0;
+  $('catalog-meter').setAttribute('aria-valuetext', $('catalog-capacity-label').textContent);
+  $('export-threats').disabled = !summary.available;
   $('threat-catalog-warning').textContent = summary.warning || '';
   $('threat-catalog-warning').classList.toggle('hidden', !summary.warning);
 }
@@ -816,6 +821,19 @@ async function loadThreatCatalog() {
         if (['pending', 'restored'].includes(record.state)) { const review = document.createElement('button'); review.className = 'secondary'; review.textContent = 'Marcar revisado'; review.addEventListener('click', () => { void catalogAction(record, 'review', review); }); actions.append(review); }
       } else { const view = document.createElement('button'); view.className = 'secondary'; view.textContent = 'Ver quarentena'; view.addEventListener('click', () => { setView('quarantine'); void loadQuarantine(); }); actions.append(view); }
       card.append(actions); list.append(card);
+      if (record.state === 'reviewed') {
+        const maintenance = document.createElement('details'); maintenance.className = 'advanced-options'; appendText(maintenance, 'summary', 'Manutenção do registro');
+        const remove = document.createElement('button'); remove.className = 'secondary'; remove.textContent = 'Remover registro…';
+        const revision = data.summary.revision;
+        remove.addEventListener('click', async () => {
+          if (!(await askConfirmation('Remover este registro revisado do catálogo? O arquivo e a quarentena serão preservados. Uma nova detecção será registrada novamente.\n\n' + record.path, { title: 'Remover registro revisado', acceptLabel: 'Remover registro' }))) return;
+          remove.disabled = true;
+          try { await optimizationRequest('/api/threats/remove', { id: record.id, revision }); }
+          catch (error) { await showNotice(error.message); }
+          finally { await loadThreatCatalog(); void refreshProtection(); }
+        });
+        maintenance.append(remove); card.append(maintenance);
+      }
     }
     if (!(data.items || []).length) appendText(list, 'p', data.summary.available ? 'Nenhum achado neste filtro. Os próximos achados serão preservados aqui.' : 'O catálogo está indisponível. Confira a mensagem acima.', 'empty-state');
     $('threat-previous').disabled = !catalogOffset; $('threat-next').disabled = !data.hasMore;
@@ -828,3 +846,12 @@ $('refresh-threats').addEventListener('click', () => { void loadThreatCatalog();
 $('threat-filter').addEventListener('change', () => { catalogOffset = 0; void loadThreatCatalog(); });
 $('threat-previous').addEventListener('click', () => { catalogOffset = Math.max(0, catalogOffset - 50); void loadThreatCatalog(); });
 $('threat-next').addEventListener('click', () => { catalogOffset += 50; void loadThreatCatalog(); });
+$('export-threats').addEventListener('click', async () => {
+  $('export-threats').disabled = true;
+  try {
+    const report = await optimizationRequest('/api/threats/export');
+    const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }));
+    const link = document.createElement('a'); link.href = url; link.download = 'AntiCyberVirus-alertas-' + new Date().toISOString().slice(0, 10) + '.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+  } catch (error) { await showNotice(error.message); }
+  finally { $('export-threats').disabled = !catalogAvailable; }
+});

@@ -1,5 +1,12 @@
 # Atualizações
 
+## 0.12.1 — 18/12/2026
+
+- Indicador de capacidade do catálogo, incluindo posições livres e registros inválidos preservados.
+- Exportação JSON autenticada de todos os registros válidos, sem conteúdo de amostras.
+- Remoção explícita de registro revisado, sem apagar origem ou quarentena; conferência de revisão recusa ações sobre catálogo modificado.
+- Novos testes para estados protegidos, nova detecção concorrente, persistência, exportação, download e confirmação/cancelamento na interface.
+
 ## 0.12.0 — 18/12/2026
 
 - Catálogo persistente de achados independente do histórico de 60 operações, com importação dos relatórios existentes.

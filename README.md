@@ -1,12 +1,19 @@
 # AntiCyberVirus
 
-Aplicativo desktop experimental para Windows com análise local de arquivos, limpeza revisável e um painel de acompanhamento em português. **Versão atual: 0.12.0.**
+Aplicativo desktop experimental para Windows com análise local de arquivos, limpeza revisável e um painel de acompanhamento em português. **Versão atual: 0.12.1.**
 
 > Complementa a proteção do Windows. Não substitui o Microsoft Defender nem oferece proteção própria em tempo real.
 
 ![Painel unificado do AntiCyberVirus 0.8.0](assets/dashboard-0.8.0.png)
 
 *Captura real da interface em ambiente de teste, com arquivos descartáveis e resultados ilustrativos. Não representa uma avaliação de eficácia antivírus.*
+
+## Novidades da versão 0.12.1
+
+- **Capacidade visível:** indicador de posições ocupadas, livres e registros inválidos preservados.
+- **Exportação local:** JSON com todos os registros válidos e seus estados, caminhos, hashes e motivos; não inclui conteúdo dos arquivos. A API exige autenticação.
+- **Manutenção por registro:** a opção fica nos detalhes dos itens revisados. Confirmação explícita e conferência da revisão impedem remoção de uma pendência recém-detectada. A ação não apaga o arquivo original nem o conteúdo da quarentena.
+- **Sem exclusões silenciosas:** um registro removido pode reaparecer em nova análise com detecção. Exportações não são importadas como fonte confiável de remediação.
 
 ## Novidades da versão 0.12.0
 
@@ -101,8 +108,8 @@ Também é possível abrir pelo arquivo `start-desktop.cmd` após instalar as de
 Artefatos gerados localmente:
 
 - Serviço: `dist/AntiCyberVirusService.exe`.
-- Portátil: `dist-desktop/AntiCyberVirus-0.12.0-x64.exe`.
-- Instalador: `dist-desktop/AntiCyberVirus-Setup-0.12.0-x64.exe`.
+- Portátil: `dist-desktop/AntiCyberVirus-0.12.1-x64.exe` (gerado por `npm run build:desktop`).
+- Instalador: `dist-desktop/AntiCyberVirus-Setup-0.12.1-x64.exe`.
 
 Os executáveis locais ainda estão **sem assinatura digital de publicador**. A assinatura depende da configuração de um certificado de publicação. O build não publica nem instala o aplicativo automaticamente. Instaladores e pacotes de terceiros não são armazenados no histórico Git.
 
@@ -168,9 +175,9 @@ Na auditoria local de 13/12/2026, a atualização de `tar` para a série 8 remov
 
 ## Validação e documentação
 
-A versão 0.12.0 passou em **48 testes locais no Windows**, incluindo persistência e limite do catálogo, ações após expiração do histórico, recusa de conteúdo alterado, reinício com quarentena, restauração, revisão, paginação, textos não interpretados como HTML e interface compacta. O estado e os próximos passos estão em [RETOMADA.md](RETOMADA.md).
+A versão 0.12.1 passou em **50 testes locais no Windows**, incluindo persistência e limite do catálogo, ações após expiração do histórico, recusa de conteúdo alterado, reinício com quarentena, restauração, revisão, paginação, textos não interpretados como HTML e interface compacta. Os testes adicionais cobrem exportação, download, capacidade, manutenção de registros e recusa de remoção após nova detecção concorrente. O estado e os próximos passos estão em [RETOMADA.md](RETOMADA.md).
 
-O instalador 0.12.0 foi gerado localmente. O serviço compilado foi verificado em perfil isolado, com autenticação do catálogo e análise de arquivo benigno pelo ClamAV oficial, integridade verificada e limites do Job Object confirmados. O instalador ainda não tem assinatura de publicador.
+O instalador 0.12.1 foi gerado localmente. O serviço compilado foi verificado em perfil isolado, com autenticação do catálogo e da exportação, capacidade e análise de arquivo benigno pelo ClamAV oficial, integridade verificada e limites do Job Object confirmados. O instalador ainda não tem assinatura de publicador.
 
 A versão 0.11.0 acrescenta testes de integridade, snapshots, orçamento do processo, rejeição de respostas com outro SHA-256 e reutilização de PID. A versão 0.10.0 acrescentou testes do motor persistente, recuperação da fila, sessão privada, fechamento de janela e recuperação após falha. A versão 0.9.0 passou em **23 testes locais**, incluindo atualização/cancelamento do ClamAV, fila e estabilidade do monitor, limites e cobertura, além dos testes anteriores, cobrindo API, interface adaptável, recarga durante limpeza, relatório agrupado, exportação, recuperação após interrupção, cache por conteúdo e integridade da quarentena. Os testes Windows usam diretórios isolados e arquivos descartáveis criados pelo próprio teste. O ClamAV oficial foi executado com definições reais sobre um arquivo benigno e sobre um arquivo descartável acima do limite de tamanho; limites de cobertura não são classificados como malware. Os testes simulados de atualização não substituem esse teste de integração nem uma avaliação independente de eficácia.
 
