@@ -28,7 +28,7 @@ async function fixture(t, settings = {}) {
     if (settings.readyDelay) readyTimer = setTimeout(ready, settings.readyDelay); else queueMicrotask(ready);
     return child;
   };
-  const engine = new ResidentEngine({ worker: 'fixture', launch, verify: async () => ({ state: 'fixture' }), snapshots: { create: async (file, options) => ({ path: file, sha256: options.expectedSha256 || 'a'.repeat(64), release: async () => {} }) }, temporary: path.join(root, 'temp'), timeout: settings.timeout || 1000 });
+  const engine = new ResidentEngine({ worker: 'fixture', launch, verify: settings.verify || (async () => ({ state: 'fixture' })), snapshots: { create: async (file, options) => ({ path: file, sha256: options.expectedSha256 || 'a'.repeat(64), release: async () => {} }) }, temporary: path.join(root, 'temp'), timeout: settings.timeout || 1000 });
   const options = { runtime: root, database: root };
   t.after(async () => { engine.close(); await engine.tail; assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('acv-resident-test-')); await rm(root, { recursive: true, force: true }); });
   return { engine, root, options, children };
@@ -89,4 +89,31 @@ test('cancelar repetidamente na preparação não consome o limite de falhas do 
   }
   settings.readyDelay = 0;
   assert.equal((await engine.scan('two', options)).status, 'no_detection');
+});
+
+test('encerrar durante a verificação impede início tardio do parser e permite nova análise', async t => {
+  let entered, release, calls = 0; const started = new Promise(resolve => { entered = resolve; }), barrier = new Promise(resolve => { release = resolve; });
+  const { engine, options, children } = await fixture(t, { verify: async () => { if (!calls++) { entered(); await barrier; } return { state: 'fixture' }; } });
+  const pending = engine.scan('one', options), rejected = assert.rejects(pending, { name: 'AbortError' });
+  await started; await engine.close(); release(); await rejected;
+  assert.equal(children.length, 0); assert.equal(engine.failures.length, 0);
+  assert.equal((await engine.scan('two', options)).status, 'no_detection');
+});
+
+test('encerramento enquanto aguarda limpeza anterior também cancela o início agendado', async t => {
+  const { engine, options, children } = await fixture(t); let release;
+  engine.stopping = new Promise(resolve => { release = resolve; });
+  const pending = engine.ensure(options.runtime, options.database), rejected = assert.rejects(pending, { name: 'AbortError' });
+  for (let n = 0; n < 1000 && !engine.starting; n++) await new Promise(resolve => setTimeout(resolve, 2));
+  assert.ok(engine.starting); const closed = engine.close(); release(); await closed; await rejected;
+  assert.equal(children.length, 0); assert.equal(engine.failures.length, 0);
+});
+
+test('encerrar durante descoberta das bases impede preparação posterior', async t => {
+  const { engine, options, children } = await fixture(t); let entered, release;
+  const started = new Promise(resolve => { entered = resolve; }), barrier = new Promise(resolve => { release = resolve; });
+  engine.fingerprint = async () => { entered(); await barrier; return 'fixture'; };
+  const pending = engine.ensure(options.runtime, options.database), rejected = assert.rejects(pending, { name: 'AbortError' });
+  await started; await engine.close(); release(); await rejected;
+  assert.equal(children.length, 0); assert.equal(engine.failures.length, 0);
 });

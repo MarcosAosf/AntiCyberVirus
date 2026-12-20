@@ -1,6 +1,6 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, copyFile, lstat, realpath, rm, opendir } from 'node:fs/promises';
+import { mkdir, copyFile, lstat, realpath, rm, opendir, statfs } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
@@ -17,9 +17,10 @@ const SESSION = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9
 async function hashFile(file, signal) {
   const hash = createHash('sha256'); for await (const data of createReadStream(file, { ...(signal ? { signal } : {}) })) hash.update(data); return hash.digest('hex');
 }
-async function copyStable(source, destination, signal) {
+async function copyStable(source, destination, signal, expectedBytes) {
   signal?.throwIfAborted(); const before = await lstat(source);
   if (!before.isFile() || before.isSymbolicLink() || before.size > 512 * 1024 * 1024) throw new Error('Componente de sandbox inválido ou acima do limite.');
+  if (before.size !== expectedBytes) throw new Error('Um componente mudou após o planejamento da sandbox. Tente novamente.');
   const expected = await hashFile(source, signal); await mkdir(path.dirname(destination), { recursive: true }); await copyFile(source, destination);
   const after = await lstat(source);
   if (before.size !== after.size || before.mtimeMs !== after.mtimeMs || await hashFile(destination, signal) !== expected) throw new Error('Um componente mudou durante a preparação da sandbox.');
@@ -66,7 +67,10 @@ async function discardStoppedSessions(parent, worker) {
   }
   return { removed, warning: warnings.length ? [...new Set(warnings)].join(' ') : null };
 }
-export async function prepareSandboxSession({ temporary, worker, runtime, database, signal, verify = verifyRuntime, runtimeFiles = Object.keys(manifest.files) }) {
+export async function prepareSandboxSession({ temporary, worker, runtime, database, signal, verify = verifyRuntime, runtimeFiles = Object.keys(manifest.files), onProgress, space = statfs }) {
+  const progress = { phase: 'planning', filesTotal: 0, filesCompleted: 0, bytesTotal: 0, bytesCompleted: 0, percent: null };
+  const publish = phase => { progress.phase = phase; onProgress?.({ ...progress }); signal?.throwIfAborted(); };
+  publish('planning');
   await privateDirectory(path.join(temporary, 'Sessions'));
   const parent = await realpath(path.join(temporary, 'Sessions'));
   const maintenance = await discardStoppedSessions(parent, worker); signal?.throwIfAborted();
@@ -76,13 +80,18 @@ export async function prepareSandboxSession({ temporary, worker, runtime, databa
   const cleanup = () => cleanupSandboxSession(root, parent, worker);
   try {
     for (const name of ['run', 'Input', 'Database', 'Work']) await mkdir(path.join(root, name));
-    await copyStable(worker, executable, signal);
+    const plan = [];
+    const add = async (source, destination) => {
+      const info = await lstat(source);
+      if (!info.isFile() || info.isSymbolicLink() || info.size > 512 * 1024 * 1024) throw new Error('Componente de sandbox inválido ou acima do limite.');
+      plan.push({ source, destination, bytes: info.size });
+    };
+    await add(worker, executable);
     const stagedRuntime = path.join(root, 'run', 'runtime'); await mkdir(stagedRuntime);
     for (const relative of runtimeFiles) {
       if (path.isAbsolute(relative) || relative.split(/[\\/]/).includes('..')) throw new Error('Caminho inválido no pacote da sandbox.');
-      await copyStable(path.join(runtime, relative), path.join(stagedRuntime, relative), signal);
+      await add(path.join(runtime, relative), path.join(stagedRuntime, relative));
     }
-    await verify(stagedRuntime, { signal });
     const databaseInfo = await lstat(database);
     if (!databaseInfo.isDirectory() || databaseInfo.isSymbolicLink()) throw new Error('Pasta de definições inválida.');
     let databaseBytes = 0;
@@ -92,11 +101,27 @@ export async function prepareSandboxSession({ temporary, worker, runtime, databa
         const name = base + '.' + extension, source = path.join(database, name);
         let info; try { info = await lstat(source); } catch (error) { if (error.code === 'ENOENT') continue; throw error; }
         databaseBytes += info.size; if (databaseBytes > 1024 * 1024 * 1024) throw new Error('Definições excedem o limite de preparação de 1 GiB.');
-        await copyStable(source, path.join(root, 'Database', name), signal); found = true;
+        await add(source, path.join(root, 'Database', name)); found = true;
       }
       if (!found && base !== 'bytecode') throw new Error('As bases main e daily são necessárias para o motor isolado.');
     }
+    progress.filesTotal = plan.length; progress.bytesTotal = plan.reduce((sum, file) => sum + file.bytes, 0);
+    // Keep room for one maximum input, container expansion and a small filesystem reserve.
+    progress.requiredBytes = progress.bytesTotal + (100 + 256 + 64) * 1024 * 1024;
+    publish('checking-space');
+    const volume = await space(parent, { bigint: true }), free = BigInt(volume.bavail) * BigInt(volume.bsize);
+    progress.freeBytes = Number(free);
+    if (free < BigInt(progress.requiredBytes)) throw Object.assign(new Error('Espaço insuficiente para preparar o motor isolado. Necessários aproximadamente ' + Math.ceil(progress.requiredBytes / 1024 / 1024) + ' MiB; disponíveis ' + Math.floor(progress.freeBytes / 1024 / 1024) + ' MiB. Libere espaço e tente novamente.'), { code: 'SANDBOX_SPACE' });
+    progress.percent = 0; publish('copying');
+    for (const file of plan) {
+      await copyStable(file.source, file.destination, signal, file.bytes);
+      progress.filesCompleted++; progress.bytesCompleted += file.bytes;
+      progress.percent = progress.bytesTotal ? Math.floor(progress.bytesCompleted / progress.bytesTotal * 100) : Math.floor(progress.filesCompleted / progress.filesTotal * 100);
+      publish('copying');
+    }
+    progress.percent = null; publish('verifying'); await verify(stagedRuntime, { signal });
     const snapshots = new SnapshotStore(path.join(root, 'Input')); await snapshots.prepare(); signal?.throwIfAborted();
+    publish('loading');
     return { root, executable, args: ['--sandbox', root, String(process.pid)], snapshots, cleanup, maintenance };
   } catch (error) { await cleanup().catch(() => {}); throw error; }
 }

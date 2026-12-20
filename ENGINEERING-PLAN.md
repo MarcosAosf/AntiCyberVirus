@@ -1,6 +1,6 @@
 # Plano técnico do AntiCyberVirus
 
-## Estado atual — 0.14.0
+## Estado atual — 0.15.0
 
 O desktop possui processo de proteção residente por usuário, sessão local privada, reconexão, ícone de bandeja e recuperação supervisionada. O ClamAV oficial pode operar em worker persistente por stdio privado, com verificação de conteúdo, base recarregada após atualização e alternativa explícita por clamscan. A fila e o último inventário do monitor são persistidos atomicamente para repetir apenas análises de leitura. O painel oferece progresso real por arquivo, cobertura e estados de motor/serviço.
 
@@ -17,6 +17,8 @@ A versão 0.12.1 permite exportar todos os registros válidos, acompanha a capac
 A versão 0.13 implementa uma prova AppContainer separada do caminho de produção. Ela valida token sem capacidades, permissões de fixtures, negação explícita de saída de rede e Job Object; o ClamAV oficial foi executado sobre fixture benigna dentro desse contexto. A próxima etapa é um launcher de produção com canais privados, lista explícita de handles herdados, ciclo de vida e recuperação verificados. O modo de laboratório é excluído do worker distribuído por compilação condicional. A produção também ganha contagens de cobertura e de detalhes omitidos sem truncar totais de detecção.
 
 A versão 0.14 integra o launcher ao caminho residente padrão: cópias verificadas por sessão, ACLs nas cópias, ambiente mínimo, AppContainer sem capacidades, lista de três handles de pipes, guardian vinculado à identidade do serviço e limpeza protegida de perfis. A confirmação de isolamento é obrigatória; recarga, cancelamento e recuperação criam sessões novas. O desktop confere a versão do backend e respeita operações ativas antes da troca. A arquitetura e os limites estão em `docs/appcontainer-default.md`.
+
+A versão 0.15 acrescenta planejamento de cópias, orçamento inicial de espaço, progresso por fase e cancelamento de inicializações pendentes. O percentual representa as cópias conferidas; a compilação da base do ClamAV não informa percentual. A checagem de espaço não é quota de disco e não impede consumo concorrente por outros programas.
 
 ## Plano original — versão 0.7.3
 

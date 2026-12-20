@@ -20,9 +20,9 @@ export class ResidentEngine {
   constructor({ worker = nativeWorkerPath(), launch = spawn, timeout = 180000, startupTimeout = 180000, verify = integrity.verifyRuntime, temporary = path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'AntiCyberVirus', 'EngineTemp'), snapshots, prepareSession = launch === spawn ? prepareSandboxSession : null } = {}) {
     Object.assign(this, { worker, launch, timeout, startupTimeout, temporary, verify, prepareSession });
     this.state = 'stopped'; this.tail = Promise.resolve(); this.starts = 0; this.scanned = 0; this.failures = []; this.info = null; this.error = null;
-    this.snapshotOverride = snapshots; this.snapshots = snapshots || new SnapshotStore(path.join(temporary, 'Input')); this.stopping = Promise.resolve();
+    this.snapshotOverride = snapshots; this.snapshots = snapshots || new SnapshotStore(path.join(temporary, 'Input')); this.stopping = Promise.resolve(); this.generation = 0; this.preparation = null;
   }
-  status() { return { available: process.platform === 'win32' && existsSync(this.worker), state: this.state, starts: this.starts, filesScanned: this.scanned, info: this.info, error: this.error, cleanupWarning: this.cleanupWarning || null, transport: 'private-stdio', integrity: this.integrity || null, pid: this.child?.pid || null }; }
+  status() { return { available: process.platform === 'win32' && existsSync(this.worker), state: this.state, starts: this.starts, filesScanned: this.scanned, info: this.info, preparation: this.state === 'loading' ? this.preparation : null, error: this.error, cleanupWarning: this.cleanupWarning || null, transport: 'private-stdio', integrity: this.integrity || null, pid: this.child?.pid || null }; }
   async fingerprint(database) {
     return (await Promise.all(['main.cvd', 'main.cld', 'daily.cvd', 'daily.cld', 'bytecode.cvd', 'bytecode.cld'].map(async name => {
       try { const info = await stat(path.join(database, name)); return name + ':' + info.size + ':' + info.mtimeMs; } catch { return ''; }
@@ -30,9 +30,11 @@ export class ResidentEngine {
   }
   async ensure(runtime, database, signal) {
     signal?.throwIfAborted();
+    const generation = this.generation;
     const fingerprint = runtime + '|' + database + '|' + await this.fingerprint(database);
     if (this.state === 'ready' && this.identity === fingerprint && this.child) return;
     if (this.starting) return this.starting;
+    if (generation !== this.generation) throw new DOMException('Preparação encerrada.', 'AbortError');
     if (this.failures.filter(time => Date.now() - time < 60000).length >= 3) throw new Error('Motor persistente em espera após falhas repetidas.');
     this.starting = this.start(runtime, database, fingerprint, signal).catch(error => {
       if (this.state === 'loading') {
@@ -44,14 +46,21 @@ export class ResidentEngine {
     return this.starting;
   }
   async start(runtime, database, fingerprint, signal) {
-    await this.close(); this.state = 'loading'; this.error = null;
+    const stopped = this.close(), generation = this.generation;
+    await stopped;
+    if (generation !== this.generation) throw new DOMException('Preparação encerrada.', 'AbortError');
+    this.startController = new AbortController();
+    signal = signal ? AbortSignal.any([signal, this.startController.signal]) : this.startController.signal;
+    this.state = 'loading'; this.error = null;
+    const startedAt = new Date().toISOString();
+    this.preparation = { phase: 'checking-runtime', startedAt, percent: null };
     this.integrity = await this.verify(runtime, { signal });
     await privateDirectory(this.temporary);
     signal?.throwIfAborted();
-    const session = this.prepareSession ? await this.prepareSession({ temporary: this.temporary, worker: this.worker, runtime, database, signal, verify: this.verify }) : null;
+    const session = this.prepareSession ? await this.prepareSession({ temporary: this.temporary, worker: this.worker, runtime, database, signal, verify: this.verify, onProgress: progress => { this.preparation = { ...progress, startedAt }; } }) : null;
     if (session) { this.snapshots = this.snapshotOverride || session.snapshots; if (session.maintenance.warning) this.cleanupWarning = session.maintenance.warning; }
     let launched = false;
-    try { await new Promise((resolve, reject) => {
+    try { signal?.throwIfAborted(); await new Promise((resolve, reject) => {
       let settled = false, buffer = '', stderr = '';
       const child = this.launch(session?.executable || this.worker, session?.args || [runtime, database, this.temporary], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
       launched = true;
@@ -126,6 +135,8 @@ export class ResidentEngine {
     this.tail = operation.catch(() => {}); return operation;
   }
   close(error = new Error('Motor persistente encerrado.')) {
+    this.generation++;
+    this.startController?.abort(error.name === 'AbortError' ? error : new DOMException('Preparação encerrada.', 'AbortError')); this.startController = null;
     const child = this.child; this.child = null; this.state = 'stopped';
     if (this.pending) { const pending = this.pending; this.pending = null; pending.reject(error); }
     this.rejectStart?.(error); this.rejectStart = null;

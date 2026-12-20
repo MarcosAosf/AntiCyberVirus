@@ -10,7 +10,7 @@ import path from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
 import { getAsset, isSea } from 'node:sea';
 
-export const VERSION = '0.14.0';
+export const VERSION = '0.15.0';
 export const ENGINE_VERSION = '0.3.0';
 const SAMPLE_LIMIT = 16 * 1024 * 1024;
 const MAX_FILES = 100000;

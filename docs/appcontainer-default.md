@@ -14,6 +14,10 @@ A partir da versão 0.14.0 o caminho padrão do ClamAV no Windows usa AppContain
 
 O runtime, bases e snapshots não podem ser escritos pelo parser. AppContainer comum também permite determinados recursos compartilhados do Windows; a política não equivale a LPAC, máquina virtual ou autoproteção contra código com os mesmos privilégios do serviço.
 
+Na versão 0.15, o planejamento verifica espaço disponível antes de copiar componentes: soma das cópias mais 100 MiB de entrada, 256 MiB de expansão e 64 MiB de margem. Falha de consulta impede a preparação. Essa checagem não implementa quota nem garante espaço contra consumo concorrente. Componentes que mudam de tamanho após o planejamento são recusados.
+
+A API de proteção expõe a preparação por fase e progresso das cópias verificadas. Somente essa fase informa percentual; verificação do runtime e carga do motor permanecem indeterminadas. Encerrar durante descoberta, verificação ou espera por limpeza invalida o início pendente antes de permitir outro processo.
+
 ## Encerramento e recuperação
 
 O launcher observa um handle do processo do serviço. Confere PID e data de criação antes de iniciar o filho, e o handle continua identificando o mesmo processo mesmo se o PID for reutilizado. Se o serviço encerra, o parser é terminado. Se o launcher é encerrado abruptamente, o fechamento de seu Job termina o filho.

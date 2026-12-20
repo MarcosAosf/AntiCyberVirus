@@ -1,14 +1,23 @@
 # AntiCyberVirus
 
-Aplicativo desktop experimental para Windows com análise local de arquivos, limpeza revisável e um painel de acompanhamento em português. **Versão atual: 0.14.0.**
+Aplicativo desktop experimental para Windows com análise local de arquivos, limpeza revisável e um painel de acompanhamento em português. **Versão atual: 0.15.0.**
 
-[Baixar instalador 0.14.0 para Windows x64](https://github.com/MarcosAosf/AntiCyberVirus/releases/download/v0.14.0/AntiCyberVirus-Setup-0.14.0-x64.exe).
+[Baixar instalador 0.15.0 para Windows x64](https://github.com/MarcosAosf/AntiCyberVirus/releases/download/v0.15.0/AntiCyberVirus-Setup-0.15.0-x64.exe).
 
 > Complementa a proteção do Windows. Não substitui o Microsoft Defender nem oferece proteção própria em tempo real.
 
 ![Painel unificado do AntiCyberVirus 0.8.0](assets/dashboard-0.8.0.png)
 
 *Captura real da interface em ambiente de teste, com arquivos descartáveis e resultados ilustrativos. Não representa uma avaliação de eficácia antivírus.*
+
+## Novidades da versão 0.15.0
+
+- **Preparação visível:** fases e barra no painel principal para a verificação, planejamento, cópia e carga do motor. As cópias conferidas mostram porcentagem, quantidade e volume; a carga de assinaturas continua sem porcentagem estimada.
+- **Espaço antes de copiar:** o planejamento soma os componentes e as bases e exige espaço adicional para entrada de até 100 MiB, expansão de até 256 MiB e margem de 64 MiB. Falta de espaço ou falha de consulta impede a preparação; nenhum arquivo pessoal é removido para abrir espaço.
+- **Cancelamento do início:** encerrar durante descoberta de bases, verificação ou espera da limpeza anterior impede início tardio do parser e não consome o limite de falhas.
+- **Mudanças durante planejamento:** componentes que mudam de tamanho antes da cópia são recusados; cópias continuam verificadas e fontes preservadas.
+
+O espaço é uma checagem inicial, não uma quota ou garantia contra consumo por outros programas. A porcentagem descreve apenas as cópias verificadas, não o progresso total da varredura.
 
 ## Novidades da versão 0.14.0
 
@@ -134,8 +143,8 @@ Também é possível abrir pelo arquivo `start-desktop.cmd` após instalar as de
 Artefatos gerados localmente:
 
 - Serviço: `dist/AntiCyberVirusService.exe`.
-- Portátil: `dist-desktop/AntiCyberVirus-0.14.0-x64.exe` (gerado por `npm run build:desktop`).
-- Instalador: `dist-desktop/AntiCyberVirus-Setup-0.14.0-x64.exe`.
+- Portátil: `dist-desktop/AntiCyberVirus-0.15.0-x64.exe` (gerado por `npm run build:desktop`).
+- Instalador: `dist-desktop/AntiCyberVirus-Setup-0.15.0-x64.exe`.
 
 Os executáveis locais ainda estão **sem assinatura digital de publicador**. A assinatura depende da configuração de um certificado de publicação. O build não publica nem instala o aplicativo automaticamente. Instaladores e pacotes de terceiros não são armazenados no histórico Git.
 
@@ -201,9 +210,9 @@ Na auditoria local de 13/12/2026, a atualização de `tar` para a série 8 remov
 
 ## Validação e documentação
 
-A versão 0.14.0 passou em **62 testes locais no Windows**, incluindo persistência e limite do catálogo, quarentena, restauração, revisão, exportação, interface e contagens de cobertura. A integração padrão acrescenta provas de pipes privados, permissões, ambiente sem segredos herdados, cancelamento, queda do parser/serviço, limpeza de sessões, preservação de destinos de junctions e troca segura do backend antigo. O estado e os próximos passos estão em [RETOMADA.md](RETOMADA.md).
+A versão 0.15.0 passou em **69 testes locais no Windows**, incluindo persistência e limite do catálogo, quarentena, restauração, revisão, exportação, interface e contagens de cobertura. A integração padrão cobre pipes privados, permissões, ambiente sem segredos herdados, cancelamento, queda do parser/serviço, limpeza de sessões, junctions e troca segura do backend. A preparação também cobre falta de espaço, falha de consulta, progresso, crescimento de componentes e encerramento antes de iniciar o parser. O estado e os próximos passos estão em [RETOMADA.md](RETOMADA.md).
 
-O instalador 0.14.0 foi gerado e seu payload NSIS foi extraído e executado em perfil isolado. O serviço compilado e o desktop empacotado analisaram arquivo benigno pelo ClamAV 1.5.5, com integridade verificada e mais de 3,6 milhões de assinaturas. O caminho padrão confirmou `appContainer: true`, `capabilities: 0` e os limites de CPU/memória/processos. A validação conferiu a remoção das sessões ao encerrar. O teste não altera atalhos ou o registro de instalação existente. O instalador ainda não tem assinatura de publicador.
+O instalador 0.15.0 foi gerado e seu payload NSIS foi extraído e executado em perfil isolado. O serviço compilado e o desktop empacotado analisaram arquivo benigno pelo ClamAV 1.5.5, com integridade verificada e mais de 3,6 milhões de assinaturas. O caminho padrão confirmou `appContainer: true`, `capabilities: 0` e os limites de CPU/memória/processos. A validação conferiu a remoção das sessões ao encerrar. O teste não altera atalhos ou o registro de instalação existente. O instalador ainda não tem assinatura de publicador.
 
 A versão 0.11.0 acrescenta testes de integridade, snapshots, orçamento do processo, rejeição de respostas com outro SHA-256 e reutilização de PID. A versão 0.10.0 acrescentou testes do motor persistente, recuperação da fila, sessão privada, fechamento de janela e recuperação após falha. A versão 0.9.0 passou em **23 testes locais**, incluindo atualização/cancelamento do ClamAV, fila e estabilidade do monitor, limites e cobertura, além dos testes anteriores, cobrindo API, interface adaptável, recarga durante limpeza, relatório agrupado, exportação, recuperação após interrupção, cache por conteúdo e integridade da quarentena. Os testes Windows usam diretórios isolados e arquivos descartáveis criados pelo próprio teste. O ClamAV oficial foi executado com definições reais sobre um arquivo benigno e sobre um arquivo descartável acima do limite de tamanho; limites de cobertura não são classificados como malware. Os testes simulados de atualização não substituem esse teste de integração nem uma avaliação independente de eficácia.
 

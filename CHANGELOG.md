@@ -1,5 +1,12 @@
 # Atualizações
 
+## 0.15.0 — 20/12/2026
+
+- Progresso da preparação do motor no painel principal: fases, porcentagem de cópias conferidas, quantidade e volume; carga das assinaturas permanece indeterminada.
+- Planejamento e checagem de espaço antes das cópias, com reserva para snapshot, expansão e margem. Falha de consulta ou espaço insuficiente impede preparação sem apagar arquivos pessoais.
+- Encerramento cancela início pendente também durante descoberta, verificação e espera pela limpeza anterior; nenhuma inicialização tardia é permitida nesses casos.
+- Componente que cresce após o planejamento é recusado; cópias parciais são removidas e fontes preservadas.
+
 ## 0.14.0 — 19/12/2026
 
 - AppContainer passa a ser obrigatório no motor residente padrão, com token sem capacidades, limites de recursos e recusa de confirmação com isolamento rebaixado.

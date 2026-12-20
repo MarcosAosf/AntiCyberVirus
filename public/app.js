@@ -722,6 +722,7 @@ async function refreshProtection() {
   protectionLoading = true;
   try {
     const data = await optimizationRequest('/api/protection'); const m = data.monitor, c = data.clamav;
+    renderEnginePreparation(data.engine);
     if (data.threats) {
       applyCatalogSummary(data.threats);
       if (catalogRevision !== data.threats.revision && $('workspace-dialog').open && !$('protection-view').classList.contains('hidden')) void loadThreatCatalog();
@@ -749,9 +750,9 @@ async function refreshProtection() {
     if (data.engine?.state === 'ready' && data.engine.info?.isolation?.mode === 'appcontainer') $('definitions-state').textContent += ' Parser em AppContainer sem capacidades de rede · ' + data.engine.info.isolation.memoryMiB + ' MiB de memória · ' + data.engine.info.isolation.cpuPercent + '% da capacidade total de CPU.';
     if (data.engine?.cleanupWarning) $('definitions-error').textContent += ' ' + data.engine.cleanupWarning;
     $('definitions-update').disabled = !c.available || c.state === 'updating';
-    $('clam-state').textContent = data.engine?.state === 'failed' ? 'Motor isolado indisponível' : clamStateLabel(c);
+    $('clam-state').textContent = data.engine?.state === 'failed' ? 'Motor isolado indisponível' : data.engine?.state === 'loading' ? 'Preparando motor isolado' : clamStateLabel(c);
     $('clam-detail').textContent = c.note + (data.engine?.state === 'ready' && data.engine.info?.isolation?.mode === 'appcontainer' ? ' Parser isolado em AppContainer.' : ' O parser isolado é preparado ao iniciar uma análise.');
-    setDot('clam-dot', c.fresh && c.state === 'ready' && data.engine?.state !== 'failed');
+    setDot('clam-dot', c.fresh && c.state === 'ready' && !['failed', 'loading'].includes(data.engine?.state));
   } catch (error) { $('monitor-warning').classList.remove('hidden'); $('monitor-warning').textContent = 'Estado do monitor indisponível: ' + error.message; }
   finally { protectionLoading = false; }
 }
@@ -793,6 +794,16 @@ $('startup-enabled').addEventListener('change', async () => {
 });
 void refreshBackgroundSettings();
 
+function renderEnginePreparation(engine) {
+  const value = engine?.state === 'loading' ? engine.preparation : null;
+  $('engine-preparation').classList.toggle('hidden', !value);
+  if (!value) return;
+  $('engine-preparation-phase').textContent = ({ 'checking-runtime': 'Conferindo componentes oficiais', planning: 'Planejando cópias privadas', 'checking-space': 'Conferindo espaço disponível', copying: 'Copiando e conferindo componentes', verifying: 'Validando o runtime copiado', loading: 'Carregando motor e assinaturas' })[value.phase] || 'Preparando motor isolado';
+  const percent = value.phase === 'copying' && Number.isFinite(value.percent) ? Math.max(0, Math.min(100, value.percent)) : null;
+  if (percent === null) $('engine-preparation-progress').removeAttribute('value'); else $('engine-preparation-progress').value = percent;
+  $('engine-preparation-percent').textContent = percent === null ? '' : percent + '%';
+  $('engine-preparation-detail').textContent = value.phase === 'copying' ? value.filesCompleted + ' de ' + value.filesTotal + ' componente(s) conferidos · ' + formatBytes(value.bytesCompleted) + ' de ' + formatBytes(value.bytesTotal) : value.phase === 'loading' ? 'A carga das assinaturas não informa uma porcentagem exata. Aguarde ou cancele a análise.' : 'Preparação das cópias do motor; a análise dos arquivos começa depois desta etapa.';
+}
 function applyCatalogSummary(summary) {
   catalogAvailable = summary.available; catalogLastSummary = summary;
   $('threat-pending-count').textContent = summary.available ? summary.attention : 'indisponível';

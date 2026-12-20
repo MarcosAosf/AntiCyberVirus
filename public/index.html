@@ -30,6 +30,7 @@
       <section class="card protection-panel" aria-label="Monitoramento e definições">
         <div class="protection-heading"><div><span class="eyebrow">ACOMPANHAMENTO DE ARQUIVOS</span><h2 id="monitor-state">Monitoramento desativado</h2></div><label class="check monitor-switch"><input id="monitor-enabled" type="checkbox" role="switch"><span>Monitorar mudanças</span></label></div>
         <p id="monitor-summary" class="hint" aria-live="polite">Ative para analisar arquivos novos e alterados enquanto o aplicativo estiver aberto.</p>
+        <div id="engine-preparation" class="engine-preparation hidden" role="status" aria-live="polite"><div><span id="engine-preparation-phase">Preparando motor…</span><strong id="engine-preparation-percent"></strong></div><progress id="engine-preparation-progress" max="100" aria-label="Preparação das cópias do motor"></progress><small id="engine-preparation-detail"></small></div>
         <div class="monitor-metrics"><span><b id="monitor-queued">0</b> na fila</span><span><b id="monitor-processed">0</b> analisados nesta sessão</span><span><b id="monitor-dropped">0</b> sem análise por limites/falhas</span><button id="monitor-finding" class="danger-button hidden">Revisar achado do monitor</button><button id="monitor-report" class="text-button hidden">Último relatório ↗</button></div>
         <button id="open-threats" class="secondary threat-shortcut">Alertas · <strong id="threat-pending-count">—</strong> para revisar</button>
         <p id="monitor-warning" class="hint hidden" role="status"></p>

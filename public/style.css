@@ -380,3 +380,7 @@ dialog::backdrop { background: #02080dbd; backdrop-filter: blur(5px); }
 .engine-coverage-legend .scanned { color: #9de8c7; }
 .engine-coverage-legend .partial { color: #edbd7c; }
 .engine-coverage-legend .errors { color: #ef8f95; }
+.engine-preparation { padding: 14px; margin: 12px 0; border: 1px solid #30454e; border-radius: 12px; background: #102128; }
+.engine-preparation > div { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.engine-preparation progress { width: 100%; height: 12px; margin: 10px 0; accent-color: #9de8c7; }
+.engine-preparation small { color: #adc4cf; overflow-wrap: anywhere; }
